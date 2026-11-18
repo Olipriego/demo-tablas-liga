@@ -1757,16 +1757,18 @@ function rrRounds(ids,dbl,rnd){
   return rounds;
 }
 /* ¿El equipo ya forma parte de la liga en la jornada i (base 0)? «desde» = jornada en que se incorporó */
-const okJ=(c,id,i)=>{const t=c.teams.find(x=>x.id===id);return !(t&&(t.desde>i+1||(t.hasta>0&&t.hasta<i+1)))};
+/* última jornada en que juega el equipo (Infinity = sin límite); un equipo dado de baja deja de jugar tras su última jornada jugada (bajaJ) */
+const hastaEf=t=>t.baja?(t.bajaJ||0):(t.hasta>0?t.hasta:Infinity);
+const okJ=(c,id,i)=>{const t=c.teams.find(x=>x.id===id);return !(t&&(t.desde>i+1||hastaEf(t)<i+1))};
 /* Partidos que se deben dos equipos: en ida y vuelta son 2, pero si uno de ellos solo estuvo en una vuelta (entró o salió a la mitad) es 1 */
 const needFx=(c,a,b,base,tot)=>{if(base<2||!tot)return base;const A=c.teams.find(x=>x.id===a)||{},B=c.teams.find(x=>x.id===b)||{};
-  const lo=Math.max(A.desde||1,B.desde||1),hi=Math.min(A.hasta>0?A.hasta:tot,B.hasta>0?B.hasta:tot,tot);return (hi-lo+1)<=tot/2?1:2};
+  const lo=Math.max(A.desde||1,B.desde||1),hi=Math.min(hastaEf(A),hastaEf(B),tot);return (hi-lo+1)<=tot/2?1:2};
 /* ¿Los dos equipos coinciden en alguna jornada? (si uno salió antes de que el otro entrara, no se deben ese partido) */
 const coex=(c,a,b)=>{const A=c.teams.find(x=>x.id===a)||{},B=c.teams.find(x=>x.id===b)||{};
-  return Math.max(A.desde||1,B.desde||1)<=Math.min(A.hasta>0?A.hasta:1e9,B.hasta>0?B.hasta:1e9)};
+  return Math.max(A.desde||1,B.desde||1)<=Math.min(hastaEf(A),hastaEf(B))};
 function freshFx(c,old){
   let rs;
-  if(!c.teams.some(t=>t.desde>1||t.hasta>0))rs=rrRounds(c.teams.map(t=>t.id),!!c.fxDouble,c.fxRandom!==false);
+  if(!c.teams.some(t=>t.desde>1||t.hasta>0||t.baja))rs=rrRounds(c.teams.map(t=>t.id),!!c.fxDouble,c.fxRandom!==false);
   else{ // equipos que entran tarde o se salen antes: el rol se arma con los que estaban y sus juegos se acomodan dentro de sus jornadas
     const T=c.teams.map(t=>t.id),ini=c.teams.filter(t=>!(t.desde>1)).map(t=>t.id),need=c.fxDouble?2:1,pend=[];
     rs=ini.length>1?rrRounds(ini,!!c.fxDouble,c.fxRandom!==false):[];
@@ -2292,7 +2294,10 @@ $('teamRows').addEventListener('input',e=>{
 $('teamRows').addEventListener('change',e=>{
   const tr=e.target.closest('tr');const k=e.target.dataset.k;if(!tr||(k!=='desde'&&k!=='hasta'&&k!=='baja'))return;
   const c=C(),t=c.teams.find(x=>x.id===tr.dataset.id);if(!t)return;
-  if(k==='baja'){t.baja=e.target.checked;save();renderTeams();renderPreview();if(c.lig)renderLig();toast((t.name||'El equipo')+(t.baja?' dado de baja: ya no sale en la tabla general':' vuelve a salir en la tabla general'));return}
+  if(k==='baja'){t.baja=e.target.checked;
+    if(t.baja){let u=0;if(c.fx)c.fx.rounds.forEach((r,i)=>{if(r.done||r.m.some(m=>(m.h===t.id||m.a===t.id)&&hasResult(m)))u=i+1});t.bajaJ=u}
+    const msg=c.fx?syncFx(c):'';save();renderTeams();renderPreview();if(c.lig)renderLig();if(c.fx){renderFixtures();renderPend()}
+    toast((t.name||'El equipo')+(t.baja?' dado de baja: ya no sale en la tabla ni en las jornadas nuevas. ':' vuelve a salir en la tabla general. ')+msg);return}
   const v=Math.floor(+e.target.value);t[k]=v>(k==='desde'?1:0)?v:0;e.target.value=t[k]||'';
   aplicarIngreso(c,t);
 });
