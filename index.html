@@ -152,8 +152,8 @@ input::placeholder,textarea::placeholder{color:#64748b}
 .poster .legend b{color:var(--c2)}
 /* Marca de clasificados a liguilla en la tabla general (casilla en la pestaña Liguilla) */
 .poster.poster.poster .tr.q{border:3px solid #f5b800!important}
-.poster.poster.poster.sk-cartelera .tr.q{border:4px solid #35e0ff!important;box-shadow:0 0 16px rgba(53,224,255,.75)}
-.poster.sk-cartelera .legend .qd,.poster.sk-cartelera .foot .qd{border-color:#35e0ff}
+.poster.poster.poster.sk-estadio .tr.q{border:4px solid #35e0ff!important;box-shadow:0 0 16px rgba(53,224,255,.75)}
+.poster.sk-estadio .legend .qd,.poster.sk-estadio .foot .qd{border-color:#35e0ff}
 .poster .legend .qd,.poster .foot .qd{display:inline-block;width:.9em;height:.7em;border:2px solid #f5b800;border-radius:3px;vertical-align:-.05em}
 .poster .empty{text-align:center;padding:60px 0;color:var(--muted);font-weight:700}
 
@@ -1080,7 +1080,7 @@ function shade(hex,amt){ // amt -1..1
   const f=c=>Math.round(amt<0?c*(1+amt):c+(255-c)*amt);
   return '#'+[f(r),f(g),f(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
 }
-const initials=s=>s.trim().split(/\s+/).slice(0,2).map(w=>w[0]||'').join('').toUpperCase()||'?';
+const initials=s=>s.replace(/^\d+°\s*/,'').trim().split(/\s+/).slice(0,2).map(w=>w[0]||'').join('').toUpperCase()||'?';
 
 /* ====================== PÓSTER ====================== */
 function teamLogo(t,color){
@@ -2145,7 +2145,7 @@ const ligFases=L=>L.double?[['qf:0','Cuartos · Ida'],['qf:1','Cuartos · Vuelta
 /* Categoría «sintética» con los encuentros de una fase de la liguilla como si fueran una jornada (reutiliza todos los diseños del rol de juegos) */
 function ligRolCat(c){
   const L=c.lig,TBD={id:'__tbd',name:'Por definir',logo:''};
-  const base=Object.assign({},c,{teams:c.teams.concat([TBD]),pend:[],pendRol:false,restRol:false,ocultaPD:false,fecha:'',jor:''});
+  const seedN=id=>L?L.seeds.indexOf(id)+1:0,base=Object.assign({},c,{teams:c.teams.map(t=>seedN(t.id)>0?Object.assign({},t,{name:seedN(t.id)+'° '+t.name}):t).concat([TBD]),pend:[],pendRol:false,restRol:false,ocultaPD:false,fecha:'',jor:''});
   const ms=[];let jl='Liguilla',fecha='';
   if(L){
     const R=ligCalc(c),fo=ligFases(L),cur=fo.find(o=>o[0]===L.fase)||fo[0],ph=cur[0].split(':')[0],lg=+cur[0].split(':')[1];
