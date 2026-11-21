@@ -152,6 +152,8 @@ input::placeholder,textarea::placeholder{color:#64748b}
 .poster .legend b{color:var(--c2)}
 /* Marca de clasificados a liguilla en la tabla general (casilla en la pestaña Liguilla) */
 .poster.poster.poster .tr.q{border:3px solid #f5b800!important}
+.poster.poster.poster.sk-cartelera .tr.q{border:4px solid #35e0ff!important;box-shadow:0 0 16px rgba(53,224,255,.75)}
+.poster.sk-cartelera .legend .qd,.poster.sk-cartelera .foot .qd{border-color:#35e0ff}
 .poster .legend .qd,.poster .foot .qd{display:inline-block;width:.9em;height:.7em;border:2px solid #f5b800;border-radius:3px;vertical-align:-.05em}
 .poster .empty{text-align:center;padding:60px 0;color:var(--muted);font-weight:700}
 
@@ -832,6 +834,7 @@ Atlético Norte vs Racing del Puerto (aplazado)</pre>
       <div class="tab" data-v="rol">Rol de juegos</div>
       <div class="tab" data-v="sanc">Sanciones</div>
       <div class="tab" data-v="lig">Liguilla</div>
+      <div class="tab" data-v="ligrol">Encuentros liguilla</div>
     </div>
     <div class="tabs" style="margin:0" id="fmtTabs" title="Formato de la imagen">
       <div class="tab on" data-f="h">Horizontal</div>
@@ -902,7 +905,8 @@ function save(){
   try{localStorage.setItem(KEY,txt)}catch(e){try{localStorage.removeItem(KEY);localStorage.setItem(KEY,JSON.stringify({enIdb:true,_guardado:S._guardado}))}catch(_){}}
 if(typeof bkSchedule==='function')bkSchedule();if(typeof nubeSchedule==='function')nubeSchedule()}
 const L=()=>S.leagues[S.selL];
-const C=()=>{const l=L();if(S.selC>=l.cats.length)S.selC=Math.max(0,l.cats.length-1);return l.cats[S.selC]};
+let LIGSYN=null;
+const C=()=>{if(LIGSYN)return LIGSYN;const l=L();if(S.selC>=l.cats.length)S.selC=Math.max(0,l.cats.length-1);return l.cats[S.selC]};
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function toast(m){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('on'),2600)}
@@ -1541,6 +1545,15 @@ function catBig(t,w,f,mx,mn){
   return{fs:Math.max(mn,Math.min(mx,two)),html:esc(best.a)+'<br>'+esc(best.b)};
 }
 function posterHtml(){
+  if(S.view!=='ligrol')return posterHtmlB();
+  const syn=ligRolCat(C());LIGSYN=syn;S.view='rol';let h;
+  try{h=posterHtmlB()}finally{S.view='ligrol';LIGSYN=null}
+  const jl=esc(syn.fx.rounds[0].jl||'Liguilla');
+  return h.split('Genera el calendario para ver el rol de juegos').join('Crea la liguilla y define a los clasificados para ver los encuentros')
+    .split('Rol de juegos').join('Rol de liguilla').split('ROL DE JUEGOS').join('ROL DE LIGUILLA')
+    .split('<small>JORNADA</small>').join('<small>FASE</small>').split('Jornada '+jl).join(jl);
+}
+function posterHtmlB(){
   let h=posterHtml0();const est=estiloCat(C(),L());
   const esV=h.indexOf('class="poster v"')>=0;
   if(est!=='clasico'&&(esV||!(S.view==='rol'||S.view==='sanc'))){const k=est==='cartelera'?'estadio sk-cartelera':est;h=h.replace('class="poster h"','class="poster h sk sk-'+k+'"').replace('class="poster v"','class="poster v sk sk-'+k+'"')}
@@ -2128,6 +2141,25 @@ function ligCalc(c){
   out.champ=resolve('f',s1.winner,s2.winner,false).winner;
   return out;
 }
+const ligFases=L=>L.double?[['qf:0','Cuartos · Ida'],['qf:1','Cuartos · Vuelta'],['sf:0','Semifinales · Ida'],['sf:1','Semifinales · Vuelta'],['f:0','Final']]:[['qf:0','Cuartos de final'],['sf:0','Semifinales'],['f:0','Final']];
+/* Categoría «sintética» con los encuentros de una fase de la liguilla como si fueran una jornada (reutiliza todos los diseños del rol de juegos) */
+function ligRolCat(c){
+  const L=c.lig,TBD={id:'__tbd',name:'Por definir',logo:''};
+  const base=Object.assign({},c,{teams:c.teams.concat([TBD]),pend:[],pendRol:false,restRol:false,ocultaPD:false,fecha:'',jor:''});
+  const ms=[];let jl='Liguilla',fecha='';
+  if(L){
+    const R=ligCalc(c),fo=ligFases(L),cur=fo.find(o=>o[0]===L.fase)||fo[0],ph=cur[0].split(':')[0],lg=+cur[0].split(':')[1];
+    const keys={qf:['qf1','qf4','qf2','qf3'],sf:['sf1','sf2'],f:['f']}[ph],fil=v=>v!==''&&v!=null&&!isNaN(+v);
+    jl={qf:'Cuartos',sf:'Semis',f:'Final'}[ph];
+    fecha=(L.fechas&&L.fechas[cur[0]])||(L.double&&ph!=='f'?(lg?'Vuelta':'Ida'):'');
+    keys.forEach(k=>{const r=R[k],m=L.m[k],g=lg?m.l2:m.l1,a=r.a||TBD.id,b=r.b||TBD.id,sw=lg===1;
+      const x={id:k+lg,h:sw?b:a,a:sw?a:b,day:(lg?m.d2:m.d1)||'',time:(lg?m.t2:m.t1)||'',gh:'',ga:'',st:''};
+      if(fil(g[0])&&fil(g[1])){x.gh=String(sw?g[1]:g[0]);x.ga=String(sw?g[0]:g[1])}
+      ms.push(x)});
+  }
+  base.fx={double:false,sel:0,rounds:[{id:'lig',jl,fecha,done:false,sanc:[],obs:'',m:ms}]};
+  return base;
+}
 function renderLig(){
   const c=C(),L=c.lig,box=$('ligBox');
   if(!L){box.innerHTML='<button class="btn pri" data-act="create">Crear liguilla</button>'+(c.teams.length<8?' <span class="hint">Esta categoría tiene '+c.teams.length+' equipos; puedes dejar lugares vacíos.</span>':'');return}
@@ -2140,6 +2172,11 @@ function renderLig(){
    +'<div class="row" style="margin-top:10px"><button class="btn sm" data-act="fill">Llenar clasificados desde la tabla general</button><button class="btn sm del" data-act="delete">Borrar liguilla</button></div></div>'
    +'<div class="card" style="margin-top:8px"><b style="font-size:12px">Clasificados</b>'+(dup?'<div class="warn">⚠ Hay un equipo repetido en la lista</div>':'')
    +'<table class="teams" style="margin-top:4px"><tbody>'+L.seeds.map((id,i)=>'<tr data-s="'+i+'"><td style="width:34px;font-weight:800;color:var(--muted)">'+(i+1)+'°</td><td><select>'+opts(id)+'</select></td></tr>').join('')+'</tbody></table></div>';
+  const fo=ligFases(L),fcur=(fo.find(o=>o[0]===L.fase)||fo[0])[0];
+  h+='<div class="card" style="margin-top:8px"><b style="font-size:12px">Imagen «Encuentros liguilla» (con días y horarios)</b>'
+   +'<div class="row" style="margin-top:6px"><select data-fase>'+fo.map(o=>'<option value="'+o[0]+'"'+(o[0]===fcur?' selected':'')+'>'+o[1]+'</option>').join('')+'</select></div>'
+   +'<div class="row" style="margin-top:6px"><input type="text" data-fecha="'+fcur+'" placeholder="Fecha de esta fase (opcional)" value="'+esc((L.fechas&&L.fechas[fcur])||'')+'"></div>'
+   +'<div class="hint">Elige la fase que quieres mostrar y captura el día y la hora de cada llave en los recuadros de abajo.</div></div>';
   LIG_KEYS.forEach(k=>{
     const r=R[k],m=L.m[k],dbl=L.double&&k!=='f',leg=(f,lab)=>'<span>'+lab+'</span><input type="number" min="0" data-l="'+f+'" data-i="0" value="'+esc(m[f][0])+'"><input type="number" min="0" data-l="'+f+'" data-i="1" value="'+esc(m[f][1])+'">';
     let res;
@@ -2147,7 +2184,9 @@ function renderLig(){
     else res='<div class="res '+(r.note?'w':'p')+'">'+(r.note||(r.a&&r.b?'Pendiente de jugarse':'Esperando equipos'))+'</div>';
     h+='<div class="lm" data-k="'+k+'"><div class="lh"><span>'+LIG_TITLES[k]+'</span><b>'+esc(nm(r.a))+'</b> vs <b>'+esc(nm(r.b))+'</b></div>'
       +'<div class="lr">'+leg('l1',dbl?'Ida':'Marcador')+(dbl?leg('l2','Vuelta'):'')+leg('pen','Penales')+'</div>'
-      +'<div class="lr"><input type="text" data-l="info" placeholder="Día y hora (opcional)" value="'+esc(m.info)+'"></div>'+res+'</div>';
+      +'<div class="lr"><input type="text" data-l="info" placeholder="Día y hora (opcional)" value="'+esc(m.info)+'"></div>'
+      +'<div class="lr"><span>'+(dbl?'Ida':'Juego')+'</span><input type="text" data-l="d1" placeholder="Día" value="'+esc(m.d1||'')+'"><input type="text" data-l="t1" placeholder="Hora" value="'+esc(m.t1||'')+'"></div>'
+      +(dbl?'<div class="lr"><span>Vuelta</span><input type="text" data-l="d2" placeholder="Día" value="'+esc(m.d2||'')+'"><input type="text" data-l="t2" placeholder="Hora" value="'+esc(m.t2||'')+'"></div>':'')+res+'</div>';
   });
   box.innerHTML=h;
 }
@@ -2161,15 +2200,18 @@ $('ligBox').addEventListener('click',e=>{
 $('ligBox').addEventListener('change',e=>{
   const c=C(),L=c.lig;if(!L)return;
   if(e.target.dataset.o){L[e.target.dataset.o]=e.target.checked;S.view=e.target.dataset.o==='marca'?'tabla':'lig';save();renderLig();renderTabs();renderPreview();return}
+  if(e.target.dataset.fase!==undefined){L.fase=e.target.value;S.view='ligrol';save();renderLig();renderTabs();renderPreview();return}
   const tr=e.target.closest('tr[data-s]');
   if(tr){L.seeds[+tr.dataset.s]=e.target.value;S.view='lig';save();renderLig();renderTabs();renderPreview();return}
   if(e.target.closest('.lm'))renderLig();
 });
 $('ligBox').addEventListener('input',e=>{
-  const c=C(),L=c.lig,lm=e.target.closest('.lm'),f=e.target.dataset.l;if(!L||!lm||!f)return;
-  const m=L.m[lm.dataset.k];
-  if(f==='info')m.info=e.target.value;else m[f][+e.target.dataset.i]=e.target.value;
-  S.view='lig';save();renderTabs();renderPreview();
+  const c=C(),L=c.lig,lm=e.target.closest('.lm'),f=e.target.dataset.l;
+  if(L&&e.target.dataset.fecha){(L.fechas=L.fechas||{})[e.target.dataset.fecha]=e.target.value;S.view='ligrol';save();renderTabs();renderPreview();return}
+  if(!L||!lm||!f)return;
+  const m=L.m[lm.dataset.k],hor=['d1','t1','d2','t2'].includes(f);
+  if(f==='info'||hor)m[f]=e.target.value;else m[f][+e.target.dataset.i]=e.target.value;
+  S.view=hor?'ligrol':'lig';save();renderTabs();renderPreview();
 });
 
 $('autoTable').onchange=e=>{C().autoTable=e.target.checked;save();renderRules();renderTeams();renderPreview()};
@@ -2397,7 +2439,7 @@ function pickLogo(cb,current){
 
 /* ====================== EXPORTAR ====================== */
 const slug=s=>(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]+/gi,'_').replace(/^_|_$/g,'').toLowerCase();
-function fileBase(){const c=C();return `${({goleo:'goleo',rol:'rol',sanc:'sanciones',lig:'liguilla'})[S.view]||'tabla'}_${slug(c.name)||'categoria'}_j${slug(c.jor)||'0'}`}
+function fileBase(){const c=C();return `${({goleo:'goleo',rol:'rol',sanc:'sanciones',lig:'liguilla',ligrol:'encuentros_liguilla'})[S.view]||'tabla'}_${slug(c.name)||'categoria'}_j${slug(c.jor)||'0'}`}
 /* html2canvas ignora object-fit: un logo que no es cuadrado (p. ej. 240x215) sale aplastado en el PNG/PDF.
    Antes de exportar se recorta (cover) o se centra (contain) cada imagen en un cuadrado, que es como se ve en pantalla. */
 async function cuadrarImagenes(el){
