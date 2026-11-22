@@ -1172,7 +1172,7 @@ function timeMin(s){
 }
 /* Rol de juegos: con la casilla «Ocultar los partidos por definir» (c.ocultaPD) y ya con horarios, los partidos sin hora siguen pendientes en el calendario pero no salen en la imagen ni en el panel de pendientes */
 function rolMs(ms,c){const s=sortMs(ms);if(!c.ocultaPD||!s.some(m=>(m.time||'').trim()))return s;return s.filter(m=>(m.time||'').trim()||(m.st!=='post'&&(matchGoals(m,c)||m.st==='dfh'||m.st==='dfa')))}
-function sortMs(ms){return ms.map((m,i)=>[m,i]).sort((x,y)=>dayIdx(x[0].day)-dayIdx(y[0].day)||timeMin(x[0].time)-timeMin(y[0].time)||x[1]-y[1]).map(x=>x[0])}
+function sortMs(ms){return ms.map((m,i)=>[m,i]).sort((x,y)=>timeMin(x[0].time)-timeMin(y[0].time)||x[1]-y[1]).map(x=>x[0])}
 /* modo 'rol': rol de juegos + juegos pendientes · modo 'sanc': solo sanciones y observación de la jornada */
 function rolHtml(l,c,style,c2,catT,modo){
   const fx=c.fx,r=fx&&fx.rounds[fx.sel],ms=r?rolMs(r.m,c):[],k=ms.length,solo=modo==='sanc';
