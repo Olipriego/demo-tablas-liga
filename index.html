@@ -666,6 +666,7 @@ input::placeholder,textarea::placeholder{color:#64748b}
             <label class="cp">Fondo<input type="color" id="leagueBg"></label>
             <label class="cp">Texto<input type="color" id="leagueInk"></label>
             <label class="cp" style="align-items:flex-start;min-width:150px">Estilo<select id="leagueStyle" style="font-size:12px;padding:6px 8px;border:1px solid var(--line);border-radius:8px"></select></label>
+            <label class="cp" style="align-items:flex-start;min-width:150px">Orden del rol<select id="leagueOrden" style="font-size:12px;padding:6px 8px;border:1px solid var(--line);border-radius:8px"><option value="dia">Por día y hora</option><option value="hora">Solo por hora</option></select></label>
             <button class="btn sm" id="resetColor" title="Calcular degradado, fondo y texto a partir del color principal">Automático</button>
           </div>
         </div>
@@ -1172,7 +1173,8 @@ function timeMin(s){
 }
 /* Rol de juegos: con la casilla «Ocultar los partidos por definir» (c.ocultaPD) y ya con horarios, los partidos sin hora siguen pendientes en el calendario pero no salen en la imagen ni en el panel de pendientes */
 function rolMs(ms,c){const s=sortMs(ms);if(!c.ocultaPD||!s.some(m=>(m.time||'').trim()))return s;return s.filter(m=>(m.time||'').trim()||(m.st!=='post'&&(matchGoals(m,c)||m.st==='dfh'||m.st==='dfa')))}
-function sortMs(ms){return ms.map((m,i)=>[m,i]).sort((x,y)=>timeMin(x[0].time)-timeMin(y[0].time)||x[1]-y[1]).map(x=>x[0])}
+/* Orden del rol por liga (l.ordenRol): 'hora' = solo por hora; si no, primero el día y luego la hora */
+function sortMs(ms){const l=L(),porDia=!(l&&l.ordenRol==='hora');return ms.map((m,i)=>[m,i]).sort((x,y)=>(porDia?dayIdx(x[0].day)-dayIdx(y[0].day):0)||timeMin(x[0].time)-timeMin(y[0].time)||x[1]-y[1]).map(x=>x[0])}
 /* modo 'rol': rol de juegos + juegos pendientes · modo 'sanc': solo sanciones y observación de la jornada */
 function rolHtml(l,c,style,c2,catT,modo){
   const fx=c.fx,r=fx&&fx.rounds[fx.sel],ms=r?rolMs(r.m,c):[],k=ms.length,solo=modo==='sanc';
@@ -1689,6 +1691,7 @@ function renderLeagueForm(){
   const l=L();
   $('leagueName').value=l.name;$('leagueShort').value=l.short||'';const A=autoColors(l.color||ORANGE,estiloDe(l));
   $('leagueStyle').value=estiloDe(l);
+  $('leagueOrden').value=l.ordenRol==='hora'?'hora':'dia';
   const okL=coloresOk(l,estiloDe(l));
   $('leagueColor').value=l.color||ORANGE;$('leagueColor2').value=(okL&&l.color2)||A.c1;$('leagueBg').value=(okL&&l.bg)||A.cream;$('leagueInk').value=(okL&&l.ink)||A.ink;
   const lp=$('leagueLogo');lp.style.backgroundImage=l.logo?`url(${l.logo})`:'';lp.textContent=l.logo?'':'Logo liga';
@@ -2266,6 +2269,7 @@ $('catName').onchange=renderTabs;
 const optsEstilo=ESTILOS.map(e=>'<option value="'+e[0]+'">'+e[1]+'</option>').join('');
 $('leagueStyle').innerHTML=optsEstilo;
 $('catStyle').innerHTML='<option value="">Igual que la liga</option>'+optsEstilo;
+$('leagueOrden').onchange=e=>{const l=L();l.ordenRol=e.target.value;l.cats.forEach(c=>(c.fx&&c.fx.rounds||[]).forEach(r=>{r.m=sortMs(r.m)}));save();renderFixtures();renderPreview()};
 $('leagueStyle').onchange=e=>{L().estilo=e.target.value;save();renderLeagueForm();renderCatForm();renderPreview()};
 $('catStyle').onchange=e=>{C().estilo=e.target.value;save();renderCatForm();renderPreview()};
 [['ptsW','pw'],['ptsD','pd']].forEach(([id,k])=>{$(id).oninput=e=>{C()[k]=n(e.target.value);refreshCalcs();changed()}});
