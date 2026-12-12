@@ -1179,10 +1179,14 @@ function timeMin(s){
 }
 /* Rol de juegos: con la casilla «Ocultar los partidos por definir» (c.ocultaPD) y ya con horarios, los partidos sin hora siguen pendientes en el calendario pero no salen en la imagen ni en el panel de pendientes */
 /* Amistosos de la jornada: se guardan aparte (r.am) y NO entran en la tabla, el goleo, los pendientes ni el reparto del calendario; solo salen en el rol de juegos */
+/* Logos de rivales de fuera, recordados por nombre en la liga: l.xlogos[nombreNormalizado]={n:nombre,d:logo} */
+const ligaDe=c=>(S.leagues||[]).find(l=>l.cats&&l.cats.includes(c))||L();
+const xlKey=n=>normN(n);
+const xlLogo=(c,m,k)=>{const nm=String(m[k+'n']||'').trim(),e=nm&&((ligaDe(c).xlogos||{})[xlKey(nm)]);return m[k+'l']||(e&&e.d)||''};
 const XT=new Map(); /* equipos de fuera de la categoría que solo existen en un amistoso: id temporal → {id,name} */
 function amList(c,r){
   const ok=id=>c.teams.some(t=>t.id===id);
-  const lado=(m,k)=>{const id=m[k];if(id==='*'){const nm=String(m[k+'n']||'').trim();if(!nm)return null;const x='x'+m.id+k;XT.set(x,{id:x,name:nm,logo:m[k+'l']||''});return x}return ok(id)?id:null};
+  const lado=(m,k)=>{const id=m[k];if(id==='*'){const nm=String(m[k+'n']||'').trim();if(!nm)return null;const x='x'+m.id+k;XT.set(x,{id:x,name:nm,logo:xlLogo(c,m,k)});return x}return ok(id)?id:null};
   const out=[];
   ((r&&r.am)||[]).forEach(m=>{const h=lado(m,'h'),a=lado(m,'a');if(h&&a&&h!==a)out.push({...m,h,a,st:'ami'})});
   return out;
@@ -2043,11 +2047,13 @@ function renderFixtures(keepNames){
       +(w?'<div class="warn">⚠ '+w+'</div>':'')+'</div>';
   }).join('');
   const rest=c.teams.filter(t=>!busy[t.id]&&okJ(c,t.id,fx.sel)).map(t=>t.name||'(sin nombre)');
-  const amLogo=(m,k)=>'<div class="logo-pick sq" data-act="amlogo" data-side="'+k+'" title="Logo del equipo (toca para subir, cambiar o quitar)" style="'+(m[k+'l']?'background-image:url('+m[k+'l']+')':'')+'">'+(m[k+'l']?'':'Logo')+'</div>';
+  const amLogo=(m,k)=>{const lo=xlLogo(c,m,k);return '<div class="logo-pick sq" data-act="amlogo" data-side="'+k+'" title="Logo del equipo: se recuerda por nombre (toca para subir, cambiar o quitar)" style="'+(lo?'background-image:url('+lo+')':'')+'">'+(lo?'':'Logo')+'</div>'};
+  const amMap=new Map();[].concat(Object.values(ligaDe(c).xlogos||{}).map(e=>e.n),fx.rounds.flatMap(x=>(x.am||[]).flatMap(m=>[m.hn,m.an]))).map(v=>String(v||'').trim()).filter(Boolean).forEach(v=>{if(!amMap.has(xlKey(v)))amMap.set(xlKey(v),v)});
+  const amNames=[...amMap.values()];
   const aopts=sel=>opts(sel)+'<option value="*"'+(sel==='*'?' selected':'')+'>✎ Otro equipo (escribir nombre)</option>';
   const amRows=(r.am||[]).map(m=>'<div class="fm" data-am="'+m.id+'">'
     +'<div class="fr"><select data-ak="h">'+aopts(m.h)+'</select><b>vs</b><select data-ak="a">'+aopts(m.a)+'</select><button class="btn sm del" data-act="delam" title="Quitar amistoso">✕</button></div>'
-    +((m.h==='*'||m.a==='*')?'<div class="fr">'+(m.h==='*'?amLogo(m,'h')+'<input type="text" data-ak="hn" style="flex:1;min-width:110px" placeholder="Nombre del local" value="'+esc(m.hn||'')+'">':'')+(m.a==='*'?amLogo(m,'a')+'<input type="text" data-ak="an" style="flex:1;min-width:110px" placeholder="Nombre del visitante" value="'+esc(m.an||'')+'">':'')+'</div>':'')
+    +((m.h==='*'||m.a==='*')?'<div class="fr">'+(m.h==='*'?amLogo(m,'h')+'<input type="text" data-ak="hn" list="amNames" style="flex:1;min-width:110px" placeholder="Nombre del local" value="'+esc(m.hn||'')+'">':'')+(m.a==='*'?amLogo(m,'a')+'<input type="text" data-ak="an" list="amNames" style="flex:1;min-width:110px" placeholder="Nombre del visitante" value="'+esc(m.an||'')+'">':'')+'</div>':'')
     +'<div class="fr"><input type="number" min="0" class="g" data-ak="gh" placeholder="–" value="'+esc(m.gh==null?'':m.gh)+'"><b>–</b><input type="number" min="0" class="g" data-ak="ga" placeholder="–" value="'+esc(m.ga==null?'':m.ga)+'">'
     +'<input type="text" class="sm" data-ak="day" placeholder="Día" value="'+esc(m.day||'')+'"><input type="text" class="sm" data-ak="time" placeholder="Hora" value="'+esc(m.time||'')+'"></div>'
     +((m.h&&m.h===m.a&&m.h!=='*')?'<div class="warn">⚠ Mismo equipo</div>':'')+'</div>').join('');
@@ -2061,7 +2067,7 @@ function renderFixtures(keepNames){
     +'<div class="row" style="margin-top:8px"><button class="btn sm" data-act="addm">+ Partido</button><button class="btn sm del" data-act="delr">Eliminar jornada</button></div>'
     +'<div style="margin-top:12px;border-top:1px dashed var(--line);padding-top:10px"><b style="font-size:12px">Amistosos de la jornada '+(fx.sel+1)+'</b>'
     +'<p class="hint" style="margin:3px 0 8px">Solo salen en el rol de juegos con la etiqueta «Amistoso». Para un rival de fuera elige «Otro equipo» y escribe su nombre. No cuentan para la tabla general, el goleo, los juegos pendientes ni el reparto del calendario.</p>'
-    +amRows+'<button class="btn sm" data-act="addam">+ Amistoso</button></div>'
+    +amRows+'<datalist id="amNames">'+amNames.map(n=>'<option value="'+esc(n)+'">').join('')+'</datalist><button class="btn sm" data-act="addam">+ Amistoso</button></div>'
     +'<div style="margin-top:12px;border-top:1px dashed var(--line);padding-top:10px"><b style="font-size:12px">Sanciones de la jornada '+(fx.sel+1)+'</b>'
     +'<p class="hint" style="margin:3px 0 8px">Salen en la imagen «Sanciones» (pestaña de la vista previa), agrupadas por equipo. En «Juegos» puedes escribir un número (2) o un texto (Expulsión definitiva).</p>'
     +sancRows+'<button class="btn sm" data-act="adds">+ Sanción</button>'
@@ -2129,6 +2135,7 @@ $('fxRound').addEventListener('input',e=>{
 $('fxRound').addEventListener('change',e=>{
   const fx=C().fx,r=fx.rounds[fx.sel],tr=e.target.closest('[data-m]'),k=e.target.dataset.k;
   const ar=e.target.closest('[data-am]');
+  if(ar&&(e.target.dataset.ak==='hn'||e.target.dataset.ak==='an')){renderFixtures();return}
   if(ar&&e.target.dataset.ak){if(e.target.tagName==='SELECT'){const x=(r.am||[]).find(y=>y.id===ar.dataset.am);if(x){x[e.target.dataset.ak]=e.target.value;save();renderFixtures();fxTouch()}}return}
   if(tr&&(k==='day'||k==='time')){r.m=sortMs(r.m);save();renderFixtures();renderPreview();return}
   if(e.target.dataset.rk==='done'){r.done=e.target.checked;if(r.done)autoOn();save();renderFixtures();if(C().autoTable)renderTeams();renderPend();renderPreview();return}
@@ -2152,7 +2159,9 @@ $('fxRound').addEventListener('click',e=>{
   if(b.dataset.act==='delm'){r.m=r.m.filter(m=>m.id!==tr.dataset.m)}
   if(b.dataset.act==='addm'){r.m.push({id:uid(),h:'',a:'',day:'',time:''})}
   if(b.dataset.act==='amlogo'){const ar=e.target.closest('[data-am]'),x=ar&&(r.am||[]).find(y=>y.id===ar.dataset.am),k=b.dataset.side+'l';if(!x)return;
-    pickLogo(d=>{x[k]=d;save();renderFixtures();fxTouch()},x[k]);return}
+    const nm=String(x[b.dataset.side+'n']||'').trim();if(!nm){toast('Escribe primero el nombre del equipo para guardar su logo');return}
+    const lg=ligaDe(C()),key=xlKey(nm);
+    pickLogo(d=>{lg.xlogos=lg.xlogos||{};if(d)lg.xlogos[key]={n:nm,d};else delete lg.xlogos[key];delete x[k];save();renderFixtures();fxTouch()},xlLogo(C(),x,b.dataset.side));return}
   if(b.dataset.act==='addam'){(r.am=r.am||[]).push({id:uid(),h:'',a:'',gh:'',ga:'',day:'',time:''})}
   if(b.dataset.act==='delam'){const ar=e.target.closest('[data-am]');r.am=(r.am||[]).filter(x=>x.id!==ar.dataset.am)}
   if(b.dataset.act==='adds'){(r.sanc=r.sanc||[]).push({id:uid(),t:'',p:'',c:'',g:''})}
