@@ -800,6 +800,11 @@ Atlético Norte vs Racing del Puerto (aplazado)</pre>
     <div id="impMsg" class="hint" style="margin-top:8px;white-space:pre-wrap"></div>
   </details>
   <div class="tabs" id="fxTabs" style="margin-top:10px"></div>
+  <details class="card" id="fxNamesBox" style="margin-top:10px;display:none">
+    <summary style="cursor:pointer;font-weight:700;font-size:13px">Nombres de los equipos (editar desde aquí)</summary>
+    <p class="hint" style="margin:6px 0 8px">Al cambiar un nombre se actualiza en todo: calendario, tabla, goleo, liguilla y las imágenes. Es el mismo nombre de la pestaña «Equipos».</p>
+    <div id="fxNames" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:6px"></div>
+  </details>
   <div id="fxRound"></div>
 
   <h2>6 · Liguilla</h2>
@@ -1140,6 +1145,7 @@ function ligHtml(l,c,style,c2,catT){
   </div>`;
 }
 function vsHtml(m,c){
+  if(m.st==='ami'){const g=matchGoals(m,c);return '<div class="vs sc">'+(g?g[0]+'–'+g[1]:'VS')+'<small>AMISTOSO</small></div>'}
   if(m.st==='post')return '<div class="vs ap">PENDIENTE</div>';
   const g=matchGoals(m,c);
   if(g)return '<div class="vs sc">'+g[0]+'–'+g[1]+(m.st==='dfh'||m.st==='dfa'?'<small>DEFAULT</small>':'')+'</div>';
@@ -1172,12 +1178,21 @@ function timeMin(s){
   return h*60+mi;
 }
 /* Rol de juegos: con la casilla «Ocultar los partidos por definir» (c.ocultaPD) y ya con horarios, los partidos sin hora siguen pendientes en el calendario pero no salen en la imagen ni en el panel de pendientes */
+/* Amistosos de la jornada: se guardan aparte (r.am) y NO entran en la tabla, el goleo, los pendientes ni el reparto del calendario; solo salen en el rol de juegos */
+const XT=new Map(); /* equipos de fuera de la categoría que solo existen en un amistoso: id temporal → {id,name} */
+function amList(c,r){
+  const ok=id=>c.teams.some(t=>t.id===id);
+  const lado=(m,k)=>{const id=m[k];if(id==='*'){const nm=String(m[k+'n']||'').trim();if(!nm)return null;const x='x'+m.id+k;XT.set(x,{id:x,name:nm,logo:''});return x}return ok(id)?id:null};
+  const out=[];
+  ((r&&r.am)||[]).forEach(m=>{const h=lado(m,'h'),a=lado(m,'a');if(h&&a&&h!==a)out.push({...m,h,a,st:'ami'})});
+  return out;
+}
 function rolMs(ms,c){const s=sortMs(ms);if(!c.ocultaPD||!s.some(m=>(m.time||'').trim()))return s;return s.filter(m=>(m.time||'').trim()||(m.st!=='post'&&(matchGoals(m,c)||m.st==='dfh'||m.st==='dfa')))}
 /* Orden del rol por liga (l.ordenRol): 'hora' = solo por hora; si no, primero el día y luego la hora */
 function sortMs(ms){const l=L(),porDia=!(l&&l.ordenRol==='hora');return ms.map((m,i)=>[m,i]).sort((x,y)=>(porDia?dayIdx(x[0].day)-dayIdx(y[0].day):0)||timeMin(x[0].time)-timeMin(y[0].time)||x[1]-y[1]).map(x=>x[0])}
 /* modo 'rol': rol de juegos + juegos pendientes · modo 'sanc': solo sanciones y observación de la jornada */
 function rolHtml(l,c,style,c2,catT,modo){
-  const fx=c.fx,r=fx&&fx.rounds[fx.sel],ms=r?rolMs(r.m,c):[],k=ms.length,solo=modo==='sanc';
+  const fx=c.fx,r=fx&&fx.rounds[fx.sel],ms=r?rolMs(r.m.concat(amList(c,r)),c):[],k=ms.length,solo=modo==='sanc';
   let gr=sancGroups(c,r),obs=r&&(r.obs||'').trim();
   const jn0=r?((r.jl||'').trim()||fx.sel+1):(c.jor||''),fecha0=(r&&r.fecha)||c.fecha;
   if(solo){
@@ -1205,13 +1220,13 @@ function rolHtml(l,c,style,c2,catT,modo){
   const rh=Math.max(18,Math.min(70,Math.floor((avail-(Math.max(k,1)-1)*rg)/Math.max(k,1))));
   const fs=rh<44?Math.min(14,fsFor(rh)):rh<56?17:20,nfs=rh<44?Math.min(13,nfsFor(rh)):rh<56?16:19,hx=hxVars(rh);
   const bigfs=bigFor(catT,c,l);
-  const T=id=>c.teams.find(t=>t.id===id);
+  const T=id=>c.teams.find(t=>t.id===id)||XT.get(id);
   const rows=k?ms.map(m=>{const h=T(m.h),a=T(m.a);return `<div class="tr grid rl">
       <div class="hr"><b>${esc(m.time||'—')}</b>${m.day?`<i>${esc(m.day)}</i>`:''}</div>
       <div class="hn">${esc(h?h.name:'')}</div><div class="lgc">${h?teamLogo(h,c2):''}</div>
       ${vsHtml(m,c)}
       <div class="lgc">${a?teamLogo(a,c2):''}</div><div class="an">${esc(a?a.name:'')}</div></div>`}).join(''):`<div class="empty">Genera el calendario para ver el rol de juegos</div>`;
-  const playing=new Set();(r?r.m:[]).forEach(m=>{playing.add(m.h);playing.add(m.a)});
+  const playing=new Set();(r?r.m.concat(amList(c,r)):[]).forEach(m=>{playing.add(m.h);playing.add(m.a)});
   const rest=r?c.teams.filter(t=>!playing.has(t.id)&&t.name&&okJ(c,t.id,fx.sel)).map(t=>t.name):[];
   const jn=r?((r.jl||'').trim()||fx.sel+1):(c.jor||'');const fecha=(r&&r.fecha)||c.fecha;
   return `<div class="poster h" style="${style}--rh:${rh}px;--rg:${rg}px;--fs:${fs}px;--nfs:${nfs}px;--bigfs:${bigfs}px;${hx}">
@@ -1433,7 +1448,7 @@ function skinVars(est,tgt,c1,c2,B,I){
 
 /* Rol de juegos con encabezado arriba (para los estilos nuevos): rol, sanciones, observación, pendientes y banner */
 function rolHtmlQ(l,c,style,c2,catT,est,modo){
-  const fx=c.fx,r=fx&&fx.rounds[fx.sel],ms=r?rolMs(r.m,c):[],T=id=>c.teams.find(t=>t.id===id),solo=modo==='sanc';
+  const fx=c.fx,r=fx&&fx.rounds[fx.sel],ms=r?rolMs(r.m.concat(amList(c,r)),c):[],T=id=>c.teams.find(t=>t.id===id)||XT.get(id),solo=modo==='sanc';
   const A=color=>color;
   const lg=t=>t&&t.logo?`<img src="${t.logo}">`:`<b class="ini">${esc(t?initials(t.name):'')}</b>`;
   const words=(l.name||'').trim().split(/\s+/).filter(Boolean);
@@ -1456,6 +1471,7 @@ function rolHtmlQ(l,c,style,c2,catT,est,modo){
     if(m.st==='post')return '<div class="v ap">PENDIENTE</div>';
     const g=matchGoals(m,c);
     const df=m.st==='dfh'||m.st==='dfa';
+    if(m.st==='ami')return `<div class="v sc df">${g?g[0]+'–'+g[1]:'VS'}<small>AMISTOSO</small></div>`;
     return g?`<div class="v sc${df?' df':''}">${g[0]}–${g[1]}${df?'<small>DEFAULT</small>':''}</div>`:'<div class="v">VS</div>';
   };
   const rows=ms.length?ms.map(m=>{const h=T(m.h),a=T(m.a);
@@ -1466,7 +1482,7 @@ function rolHtmlQ(l,c,style,c2,catT,est,modo){
   const pshow=pend.slice(0,solo?0:8),pmore=pend.length-pshow.length;
   const pd=pshow.length?`<div class="sec sm">Juegos pendientes${pmore>0?` (+${pmore} más)`:''}</div><div class="pgr">${pshow.map(p=>{const h=T(p.h),a=T(p.a);
     return `<div class="pc">${p.j?`<span class="pj">${esc(p.j)}</span>`:''}<span class="pn r">${esc(h?h.name:'')}</span><div class="l">${lg(h)}</div><span class="pv">VS</span><div class="l">${lg(a)}</div><span class="pn">${esc(a?a.name:'')}</span>${p.when?`<span class="pw">${esc(p.when)}</span>`:''}</div>`}).join('')}</div>`:'';
-  const playing=new Set();(r?r.m:[]).forEach(m=>{playing.add(m.h);playing.add(m.a)});
+  const playing=new Set();(r?r.m.concat(amList(c,r)):[]).forEach(m=>{playing.add(m.h);playing.add(m.a)});
   const rest=r?c.teams.filter(t=>!playing.has(t.id)&&t.name&&okJ(c,t.id,fx.sel)).map(t=>t.name):[];
   const bantxt=solo?'¡Puntualidad, respeto y juego limpio!':rest.length&&c.restRol!==false?'Descansa: '+rest.join(', '):'¡Puntualidad y juego limpio!';
   const banfs=bantxt.length>46?17:bantxt.length>30?21:25;
@@ -1487,10 +1503,12 @@ function rolHtmlQ(l,c,style,c2,catT,est,modo){
    Los juegos pendientes de otras jornadas salen como tarjetas «Pendiente · J#»; al final Descansa, observación y la liga. */
 /* Tarjetas de enfrentamiento de Cartelera (una por partido, logos grandes, hora al centro y VS): las usan Cartelera y Estadio */
 function kCards(c,r,fx,ms,vert){
-  const T=id=>c.teams.find(t=>t.id===id);
+  const T=id=>c.teams.find(t=>t.id===id)||XT.get(id);
   const lg=t=>t&&t.logo?`<img src="${t.logo}">`:`<b class="ini">${esc(t?initials(t.name):'')}</b>`;
   const hb=(sm,big,pd)=>`<div class="kh${pd?' pd':''}">${sm?`<small>${esc(sm)}</small>`:''}<b>${esc(big)}</b></div>`;
   const centro=m=>{
+    if(m.st==='ami'){const g=matchGoals(m,c),t=(m.time||'').trim().replace(/\s*([ap])\.?\s*m\.?$/i,(x,a)=>' '+a.toUpperCase()+'M'),d=(m.day||'').trim();
+      return g?hb('Amistoso',g[0]+' – '+g[1]):hb('Amistoso'+(d?' · '+d:''),t||'POR DEFINIR',!t)}
     if(m.st==='post')return hb(m.day,'PENDIENTE',1);
     const g=matchGoals(m,c);if(g)return hb(m.st==='dfh'||m.st==='dfa'?'Default':'Final',g[0]+' – '+g[1]);
     const t=(m.time||'').trim().replace(/\s*([ap])\.?\s*m\.?$/i,(x,a)=>' '+a.toUpperCase()+'M'),d=(m.day||'').trim();
@@ -1509,11 +1527,11 @@ function kCards(c,r,fx,ms,vert){
   return {sz,body,n};
 }
 function rolHtmlK(l,c,style,catT){
-  const fx=c.fx,r=fx&&fx.rounds[fx.sel],ms=r?rolMs(r.m,c):[],T=id=>c.teams.find(t=>t.id===id),vert=S.fmt==='v';
+  const fx=c.fx,r=fx&&fx.rounds[fx.sel],ms=r?rolMs(r.m.concat(amList(c,r)),c):[],T=id=>c.teams.find(t=>t.id===id)||XT.get(id),vert=S.fmt==='v';
   const lg=t=>t&&t.logo?`<img src="${t.logo}">`:`<b class="ini">${esc(t?initials(t.name):'')}</b>`;
   const jn=r?((r.jl||'').trim()||fx.sel+1):(c.jor||''),fecha=((r&&r.fecha)||c.fecha||'').trim();
   const {sz,body}=kCards(c,r,fx,ms,vert);
-  const playing=new Set();(r?r.m:[]).forEach(m=>{playing.add(m.h);playing.add(m.a)});
+  const playing=new Set();(r?r.m.concat(amList(c,r)):[]).forEach(m=>{playing.add(m.h);playing.add(m.a)});
   const rest=r&&c.restRol!==false?c.teams.filter(t=>!playing.has(t.id)&&t.name&&okJ(c,t.id,fx.sel)):[];
   const ds=rest.length?`<div class="kd">${rest.slice(0,3).map(t=>`<div class="lg">${lg(t)}</div>`).join('')}<div><small>DESCANSA</small><b style="font-size:${rest.length>1?26:34}px">${esc(rest.map(t=>t.name).join(', '))}</b></div></div>`:'';
   const obs=r&&(r.obs||'').trim(),ob=obs?`<div class="kob"><b>Observación</b><span>${esc(obs)}</span></div>`:'';
@@ -1801,7 +1819,7 @@ function freshFx(c,old){
     });
     packRounds(resto.filter(([h,a])=>okJ(c,h,rs.length)&&okJ(c,a,rs.length)),300).forEach(par=>rs.push(par));
   }
-  return {double:!!c.fxDouble,sel:0,rounds:rs.map((ms,i)=>({id:uid(),fecha:(old&&old[i]&&old[i].fecha)||'',jl:(old&&old[i]&&old[i].jl)||'',done:false,sanc:(old&&old[i]&&old[i].sanc)||[],obs:(old&&old[i]&&old[i].obs)||'',
+  return {double:!!c.fxDouble,sel:0,rounds:rs.map((ms,i)=>({id:uid(),fecha:(old&&old[i]&&old[i].fecha)||'',jl:(old&&old[i]&&old[i].jl)||'',done:false,sanc:(old&&old[i]&&old[i].sanc)||[],obs:(old&&old[i]&&old[i].obs)||'',am:(old&&old[i]&&old[i].am)||[],
     m:ms.map(([h,a])=>({id:uid(),h,a,day:'',time:''}))}))};
 }
 /* Reparte partidos faltantes (miss = [local, visita, esPrimeraVuelta]) en las jornadas «slots»; usedOf(ri) = equipos que ya juegan
@@ -1865,7 +1883,7 @@ function syncFx(c){
   slots.forEach((ri,i)=>pl.place[i].forEach(([h,a])=>fx.rounds[ri].m.push({id:uid(),h,a,day:'',time:''})));
   const resto=pl.extra.flat();
   packRounds(resto.filter(([h,a])=>okJ(c,h,fx.rounds.length)&&okJ(c,a,fx.rounds.length)),300).forEach(par=>fx.rounds.push({id:uid(),fecha:'',done:false,m:par.map(([h,a])=>({id:uid(),h,a,day:'',time:''}))}));
-  while(fx.rounds.length>1){const r=fx.rounds[fx.rounds.length-1];if(r.m.length||r.done)break;fx.rounds.pop()}
+  while(fx.rounds.length>1){const r=fx.rounds[fx.rounds.length-1];if(r.m.length||r.done||(r.am&&r.am.length))break;fx.rounds.pop()}
   fx.sel=Math.min(fx.sel||0,fx.rounds.length-1);
   return 'Calendario ajustado: +'+miss.length+' partido(s)'+(removed?', −'+removed+' quitado(s)':'')+extra;
 }
@@ -1900,7 +1918,7 @@ function recalcFx(c,apply){
   const mk=([h,a])=>({id:uid(),h,a,day:'',time:''});
   slots.forEach((ri,i)=>{fx.rounds[ri].m=kept[ri].concat(best.place[i].map(mk))});
   best.extra.forEach(par=>fx.rounds.push({id:uid(),fecha:'',done:false,sanc:[],obs:'',m:par.map(mk)}));
-  while(fx.rounds.length>sel+1){const r=fx.rounds[fx.rounds.length-1];if(r.m.length||r.done)break;fx.rounds.pop()}
+  while(fx.rounds.length>sel+1){const r=fx.rounds[fx.rounds.length-1];if(r.m.length||r.done||(r.am&&r.am.length))break;fx.rounds.pop()}
   fx.sel=Math.min(sel,fx.rounds.length-1);
   info.total=fx.rounds.length;
   return info;
@@ -1986,8 +2004,13 @@ $('impGo').onclick=importarJornadas;
 function autoSyncFx(){const c=C();if(!c.fx)return;const msg=syncFx(c);save();renderFixtures();toast(msg)}
 function fxTouch(v){S.view=v||'rol';save();renderTabs();renderPreview()}
 
-function renderFixtures(){
+function renderFxNames(c){
+  const box=$('fxNamesBox');box.style.display=c.fx&&c.teams.length?'':'none';
+  $('fxNames').innerHTML=c.teams.map((t,i)=>'<label class="f" style="margin:0"><span style="font-size:11px;color:var(--muted)">Equipo '+(i+1)+'</span><input type="text" data-tn="'+esc(t.id)+'" placeholder="Nombre del equipo" value="'+esc(t.name)+'"></label>').join('');
+}
+function renderFixtures(keepNames){
   const c=C(),fx=c.fx,nt=c.teams.length,exp=nt*(nt-1)/2*(c.fxDouble?2:1);
+  if(keepNames!==true)renderFxNames(c);
   $('fxDouble').checked=!!c.fxDouble;$('fxRandom').checked=c.fxRandom!==false;
   const box=$('fxRound');
   if(!fx){
@@ -1999,6 +2022,8 @@ function renderFixtures(){
   let info=nt+' equipos · '+fx.rounds.length+' jornadas · '+tot+' partidos (esperados '+exp+').';
   if(tot<exp)info+=' ⚠ Faltan '+(exp-tot)+': pulsa «Ajustar a los equipos».';
   else if(tot>exp)info+=' ⚠ Hay partidos de más o repetidos.';
+  const nam=fx.rounds.reduce((a,x)=>a+((x.am||[]).length),0);
+  if(nam)info+=' · '+nam+' amistoso(s) (no cuentan en la tabla)';
   $('fxInfo').textContent=info;
   $('fxTabs').innerHTML=fx.rounds.map((r,i)=>'<div class="tab '+(i===fx.sel?'on':'')+'" data-i="'+i+'">J'+(i+1)+(r.done?' ✓':'')+'</div>').join('')+'<div class="tab" data-act="addr" title="Agregar jornada vacía">+</div>';
   const r=fx.rounds[fx.sel],need=c.fxDouble?2:1,cnt={},busy={};
@@ -2018,6 +2043,13 @@ function renderFixtures(){
       +(w?'<div class="warn">⚠ '+w+'</div>':'')+'</div>';
   }).join('');
   const rest=c.teams.filter(t=>!busy[t.id]&&okJ(c,t.id,fx.sel)).map(t=>t.name||'(sin nombre)');
+  const aopts=sel=>opts(sel)+'<option value="*"'+(sel==='*'?' selected':'')+'>✎ Otro equipo (escribir nombre)</option>';
+  const amRows=(r.am||[]).map(m=>'<div class="fm" data-am="'+m.id+'">'
+    +'<div class="fr"><select data-ak="h">'+aopts(m.h)+'</select><b>vs</b><select data-ak="a">'+aopts(m.a)+'</select><button class="btn sm del" data-act="delam" title="Quitar amistoso">✕</button></div>'
+    +((m.h==='*'||m.a==='*')?'<div class="fr">'+(m.h==='*'?'<input type="text" data-ak="hn" style="flex:1;min-width:130px" placeholder="Nombre del local" value="'+esc(m.hn||'')+'">':'')+(m.a==='*'?'<input type="text" data-ak="an" style="flex:1;min-width:130px" placeholder="Nombre del visitante" value="'+esc(m.an||'')+'">':'')+'</div>':'')
+    +'<div class="fr"><input type="number" min="0" class="g" data-ak="gh" placeholder="–" value="'+esc(m.gh==null?'':m.gh)+'"><b>–</b><input type="number" min="0" class="g" data-ak="ga" placeholder="–" value="'+esc(m.ga==null?'':m.ga)+'">'
+    +'<input type="text" class="sm" data-ak="day" placeholder="Día" value="'+esc(m.day||'')+'"><input type="text" class="sm" data-ak="time" placeholder="Hora" value="'+esc(m.time||'')+'"></div>'
+    +((m.h&&m.h===m.a&&m.h!=='*')?'<div class="warn">⚠ Mismo equipo</div>':'')+'</div>').join('');
   const sancRows=(r.sanc||[]).map(s=>'<div class="fm" data-s="'+s.id+'"><div class="fr"><select data-sk="t">'+opts(s.t)+'</select><button class="btn sm del" data-act="dels" title="Quitar sanción">✕</button></div>'
     +'<div class="fr"><input type="text" data-sk="p" style="flex:1;min-width:130px" placeholder="Jugador" value="'+esc(s.p)+'"><input type="text" class="sm" data-sk="c" placeholder="Causal" title="Número de causal (6) o texto" value="'+esc(s.c)+'"><input type="text" class="sm" data-sk="g" placeholder="Juegos" value="'+esc(s.g)+'"></div></div>').join('');
   box.innerHTML='<div class="card" style="margin-top:8px">'
@@ -2026,6 +2058,9 @@ function renderFixtures(){
     +'<label class="chk"><input type="checkbox" data-rk="done"'+(r.done?' checked':'')+'> Jornada jugada</label></div>'
     +'<div style="margin-top:8px">'+rows+'</div>'
     +'<div class="row" style="margin-top:8px"><button class="btn sm" data-act="addm">+ Partido</button><button class="btn sm del" data-act="delr">Eliminar jornada</button></div>'
+    +'<div style="margin-top:12px;border-top:1px dashed var(--line);padding-top:10px"><b style="font-size:12px">Amistosos de la jornada '+(fx.sel+1)+'</b>'
+    +'<p class="hint" style="margin:3px 0 8px">Solo salen en el rol de juegos con la etiqueta «Amistoso». Para un rival de fuera elige «Otro equipo» y escribe su nombre. No cuentan para la tabla general, el goleo, los juegos pendientes ni el reparto del calendario.</p>'
+    +amRows+'<button class="btn sm" data-act="addam">+ Amistoso</button></div>'
     +'<div style="margin-top:12px;border-top:1px dashed var(--line);padding-top:10px"><b style="font-size:12px">Sanciones de la jornada '+(fx.sel+1)+'</b>'
     +'<p class="hint" style="margin:3px 0 8px">Salen en la imagen «Sanciones» (pestaña de la vista previa), agrupadas por equipo. En «Juegos» puedes escribir un número (2) o un texto (Expulsión definitiva).</p>'
     +sancRows+'<button class="btn sm" data-act="adds">+ Sanción</button>'
@@ -2069,11 +2104,20 @@ function autoOn(){
   if(manual&&!confirm('La tabla tiene resultados escritos a mano. ¿Calcularla con los marcadores del calendario? (los datos a mano dejan de usarse)'))return;
   c.autoTable=true;$('autoTable').checked=true;save();renderRules();renderTeams();toast('Tabla general ahora se calcula con los marcadores del calendario.')
 }
+/* Renombrar equipos desde el Calendario: es el mismo nombre de la pestaña «Equipos», se actualiza en todos lados sin perder el cursor */
+$('fxNames').addEventListener('input',e=>{
+  const id=e.target.dataset.tn;if(!id)return;const c=C(),t=c.teams.find(x=>x.id===id);if(!t)return;
+  t.name=e.target.value;
+  const inp=document.querySelector('#teamRows tr[data-id="'+CSS.escape(id)+'"] [data-k="name"]');if(inp)inp.value=t.name;
+  refreshCalcs();refreshScorerTeams();renderFixtures(true);if(c.lig)renderLig();renderPend();changed();
+});
 $('fxRound').addEventListener('input',e=>{
   const fx=C().fx,r=fx.rounds[fx.sel],tr=e.target.closest('[data-m]'),k=e.target.dataset.k;
   if(e.target.dataset.rk==='jl'){r.jl=e.target.value;fxTouch();return}
   if(e.target.dataset.rk==='fecha'){r.fecha=e.target.value;fxTouch();return}
   if(e.target.dataset.rk==='obs'){r.obs=e.target.value;fxTouch('rol');return}
+  const ar=e.target.closest('[data-am]');
+  if(ar&&e.target.dataset.ak&&e.target.tagName!=='SELECT'){const x=(r.am||[]).find(y=>y.id===ar.dataset.am);if(x){x[e.target.dataset.ak]=e.target.value;fxTouch()}return}
   const sr=e.target.closest('[data-s]');
   if(sr&&e.target.dataset.sk&&e.target.tagName!=='SELECT'){r.sanc.find(s=>s.id===sr.dataset.s)[e.target.dataset.sk]=e.target.value;fxTouch('sanc');return}
   if(tr&&(k==='day'||k==='time'||k==='gh'||k==='ga')){
@@ -2083,6 +2127,8 @@ $('fxRound').addEventListener('input',e=>{
 });
 $('fxRound').addEventListener('change',e=>{
   const fx=C().fx,r=fx.rounds[fx.sel],tr=e.target.closest('[data-m]'),k=e.target.dataset.k;
+  const ar=e.target.closest('[data-am]');
+  if(ar&&e.target.dataset.ak){if(e.target.tagName==='SELECT'){const x=(r.am||[]).find(y=>y.id===ar.dataset.am);if(x){x[e.target.dataset.ak]=e.target.value;save();renderFixtures();fxTouch()}}return}
   if(tr&&(k==='day'||k==='time')){r.m=sortMs(r.m);save();renderFixtures();renderPreview();return}
   if(e.target.dataset.rk==='done'){r.done=e.target.checked;if(r.done)autoOn();save();renderFixtures();if(C().autoTable)renderTeams();renderPend();renderPreview();return}
   if(e.target.dataset.rk==='pendrol'){C().pendRol=e.target.checked;fxTouch();return}
@@ -2104,11 +2150,13 @@ $('fxRound').addEventListener('click',e=>{
   const fx=C().fx,r=fx.rounds[fx.sel],tr=e.target.closest('[data-m]');
   if(b.dataset.act==='delm'){r.m=r.m.filter(m=>m.id!==tr.dataset.m)}
   if(b.dataset.act==='addm'){r.m.push({id:uid(),h:'',a:'',day:'',time:''})}
+  if(b.dataset.act==='addam'){(r.am=r.am||[]).push({id:uid(),h:'',a:'',gh:'',ga:'',day:'',time:''})}
+  if(b.dataset.act==='delam'){const ar=e.target.closest('[data-am]');r.am=(r.am||[]).filter(x=>x.id!==ar.dataset.am)}
   if(b.dataset.act==='adds'){(r.sanc=r.sanc||[]).push({id:uid(),t:'',p:'',c:'',g:''})}
   if(b.dataset.act==='dels'){const sr=e.target.closest('[data-s]');r.sanc=(r.sanc||[]).filter(s=>s.id!==sr.dataset.s)}
   if(b.dataset.act==='delr'){
     if(fx.rounds.length<2){toast('Debe quedar al menos una jornada');return}
-    if(!confirm('¿Eliminar la jornada '+(fx.sel+1)+' y sus '+r.m.length+' partido(s)? Podrás recuperarlos con «Ajustar a los equipos».'))return;
+    if(!confirm('¿Eliminar la jornada '+(fx.sel+1)+' y sus '+r.m.length+' partido(s)'+((r.am&&r.am.length)?' y '+r.am.length+' amistoso(s)':'')+'? Podrás recuperarlos con «Ajustar a los equipos».'))return;
     fx.rounds.splice(fx.sel,1);fx.sel=Math.max(0,fx.sel-1);
   }
   save();renderFixtures();if(C().autoTable)renderTeams();fxTouch(b.dataset.act==='adds'||b.dataset.act==='dels'?'sanc':undefined);
