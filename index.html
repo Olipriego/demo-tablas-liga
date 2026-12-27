@@ -773,6 +773,8 @@ input::placeholder,textarea::placeholder{color:#64748b}
   <div class="card">
     <div class="row">
       <label class="chk"><input type="checkbox" id="fxDouble"> Ida y vuelta</label>
+      <label class="chk"><input type="checkbox" id="fxTriple"> Tercera vuelta (se juegan 3 veces)</label>
+      <label class="chk"><input type="checkbox" id="fxPool"> Partidos que faltan: dejarlos como pendientes (no crear jornadas nuevas)</label>
       <label class="chk"><input type="checkbox" id="fxRandom"> Sorteo aleatorio</label>
     </div>
     <div class="row" style="margin-top:10px">
@@ -900,15 +902,17 @@ function defaultState(){
 let S=load();
 function load(){try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.leagues&&s.leagues.length){s.fmt=s.fmt==='v'?'v':'h';return s}}catch(e){}return defaultState()}
 let saveWarned=false;
-/* Los datos se guardan en IndexedDB (no tiene el límite de ~5 MB de localStorage, que con muchos logos se llena) y,
-   si caben, también en localStorage. Si no caben, localStorage guarda solo una marca para no cargar después datos viejos.
+/* Los datos se guardan en IndexedDB (no tiene el límite de ~5 MB de localStorage, que además se comparte con otras páginas).
+   En localStorage queda solo una marca pequeña: avisa a las otras pestañas y evita cargar o pisar datos viejos.
+   La copia completa en localStorage se usa únicamente si IndexedDB falla.
    Mientras arranca la página (ARRANQUE) no se guarda nada: primero se lee lo que hay en IndexedDB. */
-let ARRANQUE=null,arrancando=true;
+let ARRANQUE=null,arrancando=true,sinLectura=false;
 function save(){
-  if(arrancando)return;
+  if(arrancando){if(sinLectura)toast('No se están guardando los cambios. Recarga la página.');return}
   S._guardado=Math.max(Date.now(),(S._guardado||0)+1);const txt=JSON.stringify(S);
-  idbSet(KEY,txt).catch(e=>{console.error(e);if(!saveWarned){saveWarned=true;toast('No se pudo guardar en este navegador. Usa «Guardar / compartir respaldo».')}});
-  try{localStorage.setItem(KEY,txt)}catch(e){try{localStorage.removeItem(KEY);localStorage.setItem(KEY,JSON.stringify({enIdb:true,_guardado:S._guardado}))}catch(_){}}
+  const marca=JSON.stringify({enIdb:true,_guardado:S._guardado});
+  idbSet(KEY,txt).then(()=>{try{localStorage.setItem(KEY,marca)}catch(e){}})
+  .catch(e=>{console.error(e);try{localStorage.setItem(KEY,txt)}catch(_){if(!saveWarned){saveWarned=true;toast('No se pudo guardar en este navegador. Usa «Guardar / compartir respaldo».')}}});
 if(typeof bkSchedule==='function')bkSchedule();if(typeof nubeSchedule==='function')nubeSchedule()}
 const L=()=>S.leagues[S.selL];
 let LIGSYN=null;
@@ -1293,7 +1297,7 @@ function pendingList(c){
   if(c.fx)c.fx.rounds.forEach((r,i)=>r.m.forEach(m=>{
     if(!m.h||!m.a)return;
     const jugado=!!matchGoals(m,c)||m.st==='dfh'||m.st==='dfa';
-    if(m.st==='post'||(r.done&&!jugado)){out.push({j:'J'+(i+1),h:m.h,a:m.a,when:man[pairKey(m.h,m.a)]||'',post:m.st==='post'});seen.add(pairKey(m.h,m.a))}
+    if(m.st==='post'||(r.done&&!jugado)){out.push({j:r.pool?'':'J'+(i+1),h:m.h,a:m.a,when:man[pairKey(m.h,m.a)]||'',post:m.st==='post'});seen.add(pairKey(m.h,m.a))}
   }));
   (c.pend||[]).forEach(p=>{if(!p.h||!p.a||seen.has(pairKey(p.h,p.a)))return;out.push({j:p.j||'',h:p.h,a:p.a,when:p.when||''})});
   return out.sort((a,b)=>num(a.j)-num(b.j));
@@ -1779,6 +1783,11 @@ function renderScorers(){
 }
 /* ====================== CALENDARIO / JORNADAS ====================== */
 const pairKey=(a,b)=>a<b?a+'|'+b:b+'|'+a;
+/* Vueltas del calendario: 1 sencillo, 2 ida y vuelta, 3 con tercera vuelta */
+const vueltas=c=>c.fxDouble?(c.fxTriple?3:2):1;
+/* La jornada «Pendientes» (opción de la categoría): guarda los partidos que no caben en ninguna jornada, sin crear jornadas nuevas */
+const poolIdx=fx=>fx.rounds.findIndex(r=>r.pool);
+const labJ=(fx,i)=>fx.rounds[i]&&fx.rounds[i].pool?'Pend.':'J'+(i+1);
 /* Método del círculo: todos contra todos, sin repetir; si son impares, uno descansa cada jornada */
 function rrRounds(ids,dbl,rnd){
   const arr=ids.slice();
@@ -1791,7 +1800,9 @@ function rrRounds(ids,dbl,rnd){
     rounds.push(ms);
     cur=[cur[0],cur[N-1],...cur.slice(1,N-1)];
   }
-  if(dbl)rounds.slice().forEach(ms=>rounds.push(ms.map(([h,a])=>[a,h])));
+  const base=rounds.slice();
+  if(dbl>=2)base.forEach(ms=>rounds.push(ms.map(([h,a])=>[a,h])));
+  if(dbl>=3)base.forEach(ms=>rounds.push(ms.map(([h,a])=>[h,a])));
   return rounds;
 }
 /* ¿El equipo ya forma parte de la liga en la jornada i (base 0)? «desde» = jornada en que se incorporó */
@@ -1800,16 +1811,16 @@ const hastaEf=t=>t.baja?(t.bajaJ||0):(t.hasta>0?t.hasta:Infinity);
 const okJ=(c,id,i)=>{const t=c.teams.find(x=>x.id===id);return !(t&&(t.desde>i+1||hastaEf(t)<i+1))};
 /* Partidos que se deben dos equipos: en ida y vuelta son 2, pero si uno de ellos solo estuvo en una vuelta (entró o salió a la mitad) es 1 */
 const needFx=(c,a,b,base,tot)=>{if(base<2||!tot)return base;const A=c.teams.find(x=>x.id===a)||{},B=c.teams.find(x=>x.id===b)||{};
-  const lo=Math.max(A.desde||1,B.desde||1),hi=Math.min(hastaEf(A),hastaEf(B),tot);return (hi-lo+1)<=tot/2?1:2};
+  const lo=Math.max(A.desde||1,B.desde||1),hi=Math.min(hastaEf(A),hastaEf(B),tot);return Math.max(1,Math.min(base,Math.ceil((hi-lo+1)/(tot/base)-1e-9)))};
 /* ¿Los dos equipos coinciden en alguna jornada? (si uno salió antes de que el otro entrara, no se deben ese partido) */
 const coex=(c,a,b)=>{const A=c.teams.find(x=>x.id===a)||{},B=c.teams.find(x=>x.id===b)||{};
   return Math.max(A.desde||1,B.desde||1)<=Math.min(hastaEf(A),hastaEf(B))};
 function freshFx(c,old){
-  let rs;
-  if(!c.teams.some(t=>t.desde>1||t.hasta>0||t.baja))rs=rrRounds(c.teams.map(t=>t.id),!!c.fxDouble,c.fxRandom!==false);
+  let rs,poolPairs=[];
+  if(!c.teams.some(t=>t.desde>1||t.hasta>0||t.baja))rs=rrRounds(c.teams.map(t=>t.id),vueltas(c),c.fxRandom!==false);
   else{ // equipos que entran tarde o se salen antes: el rol se arma con los que estaban y sus juegos se acomodan dentro de sus jornadas
-    const T=c.teams.map(t=>t.id),ini=c.teams.filter(t=>!(t.desde>1)).map(t=>t.id),need=c.fxDouble?2:1,pend=[];
-    rs=ini.length>1?rrRounds(ini,!!c.fxDouble,c.fxRandom!==false):[];
+    const T=c.teams.map(t=>t.id),ini=c.teams.filter(t=>!(t.desde>1)).map(t=>t.id),need=vueltas(c),pend=[];
+    rs=ini.length>1?rrRounds(ini,vueltas(c),c.fxRandom!==false):[];
     const tot=rs.length||(T.length-1)*need;
     rs=rs.map((ms,i)=>ms.filter(([h,a])=>{if(okJ(c,h,i)&&okJ(c,a,i))return true;pend.push([h,a]);return false}));
     for(let i=0;i<T.length;i++)for(let j=i+1;j<T.length;j++){
@@ -1821,10 +1832,20 @@ function freshFx(c,old){
       const k=rs.findIndex((ms,i)=>okJ(c,h,i)&&okJ(c,a,i)&&!ms.some(m=>m[0]===h||m[1]===h||m[0]===a||m[1]===a));
       if(k>=0)rs[k].push([h,a]);else resto.push([h,a]);
     });
-    packRounds(resto.filter(([h,a])=>okJ(c,h,rs.length)&&okJ(c,a,rs.length)),300).forEach(par=>rs.push(par));
+    const ex=packRounds(resto.filter(([h,a])=>okJ(c,h,rs.length)&&okJ(c,a,rs.length)),300);
+    if(c.fxPool)poolPairs=ex.flat();else ex.forEach(par=>rs.push(par));
   }
-  return {double:!!c.fxDouble,sel:0,rounds:rs.map((ms,i)=>({id:uid(),fecha:(old&&old[i]&&old[i].fecha)||'',jl:(old&&old[i]&&old[i].jl)||'',done:false,sanc:(old&&old[i]&&old[i].sanc)||[],obs:(old&&old[i]&&old[i].obs)||'',am:(old&&old[i]&&old[i].am)||[],
+  const fresh={double:!!c.fxDouble,sel:0,rounds:rs.map((ms,i)=>({id:uid(),fecha:(old&&old[i]&&old[i].fecha)||'',jl:(old&&old[i]&&old[i].jl)||'',done:false,sanc:(old&&old[i]&&old[i].sanc)||[],obs:(old&&old[i]&&old[i].obs)||'',am:(old&&old[i]&&old[i].am)||[],
     m:ms.map(([h,a])=>({id:uid(),h,a,day:'',time:''}))}))};
+  if(poolPairs.length)fresh.rounds.push({id:uid(),fecha:'',jl:'PEND.',pool:true,done:false,sanc:[],obs:'',m:poolPairs.map(([h,a])=>({id:uid(),h,a,day:'',time:'',st:'post'}))});
+  return fresh;
+}
+/* Agrega los partidos que no caben: a la jornada «Pendientes» (si la opción está activa) o como jornadas nuevas antes de ella */
+function addExtra(c,fx,pairs,mk){
+  if(!pairs.length)return;
+  if(c.fxPool){let pi=poolIdx(fx);if(pi<0){fx.rounds.push({id:uid(),fecha:'',jl:'PEND.',pool:true,done:false,sanc:[],obs:'',m:[]});pi=fx.rounds.length-1}
+    pairs.forEach(p=>fx.rounds[pi].m.push(Object.assign(mk(p),{st:'post'})));return}
+  packRounds(pairs,300).forEach(par=>{const r={id:uid(),fecha:'',done:false,sanc:[],obs:'',m:par.map(mk)},pi=poolIdx(fx);if(pi<0)fx.rounds.push(r);else fx.rounds.splice(pi,0,r)});
 }
 /* Reparte partidos faltantes (miss = [local, visita, esPrimeraVuelta]) en las jornadas «slots»; usedOf(ri) = equipos que ya juegan
    en esa jornada. Prueba muchas combinaciones: primero las primeras vueltas (no se repite un juego recién jugado), nunca una
@@ -1873,7 +1894,7 @@ function syncFx(c){
     return 'Calendario regenerado con '+c.fx.rounds.length+' jornadas'+extra;
   }
   // ya hay horarios o jornadas jugadas: se conserva todo y solo se agregan los partidos que faltan
-  const need=fx.double?2:1,cnt={},ori={},T=c.teams.map(t=>t.id);let miss=[];
+  const need=vueltas(c),cnt={},ori={},T=c.teams.map(t=>t.id);let miss=[];
   fx.rounds.forEach(r=>r.m.forEach(m=>{const k=pairKey(m.h,m.a);cnt[k]=(cnt[k]||0)+1;ori[k]=m.h}));
   for(let i=0;i<T.length;i++)for(let j=i+1;j<T.length;j++){
     if(!coex(c,T[i],T[j]))continue;
@@ -1882,11 +1903,11 @@ function syncFx(c){
       const h=first===undefined?T[i]:(first===T[i]?T[j]:T[i]);miss.push([h,h===T[i]?T[j]:T[i],!cnt[k]&&q===0]);first=h;
     }
   }
-  const slots=[];fx.rounds.forEach((r,i)=>{if(!r.done)slots.push(i)});
+  const slots=[];fx.rounds.forEach((r,i)=>{if(!r.done&&!r.pool)slots.push(i)});
   const pl=placeMiss(c,miss,slots,ri=>{const u=new Set();fx.rounds[ri].m.forEach(m=>{u.add(m.h);u.add(m.a)});return u},fx.rounds.length,200);
   slots.forEach((ri,i)=>pl.place[i].forEach(([h,a])=>fx.rounds[ri].m.push({id:uid(),h,a,day:'',time:''})));
   const resto=pl.extra.flat();
-  packRounds(resto.filter(([h,a])=>okJ(c,h,fx.rounds.length)&&okJ(c,a,fx.rounds.length)),300).forEach(par=>fx.rounds.push({id:uid(),fecha:'',done:false,m:par.map(([h,a])=>({id:uid(),h,a,day:'',time:''}))}));
+  addExtra(c,fx,resto.filter(([h,a])=>okJ(c,h,fx.rounds.length)&&okJ(c,a,fx.rounds.length)),([h,a])=>({id:uid(),h,a,day:'',time:''}));
   while(fx.rounds.length>1){const r=fx.rounds[fx.rounds.length-1];if(r.m.length||r.done||(r.am&&r.am.length))break;fx.rounds.pop()}
   fx.sel=Math.min(fx.sel||0,fx.rounds.length-1);
   return 'Calendario ajustado: +'+miss.length+' partido(s)'+(removed?', −'+removed+' quitado(s)':'')+extra;
@@ -1904,7 +1925,7 @@ function aplicarIngreso(c,t){
    sin repetir rivales ni poner a un equipo dos veces en la misma jornada. apply=false solo calcula (para confirmar). */
 function recalcFx(c,apply){
   if(!apply){const c2={...c,fx:JSON.parse(JSON.stringify(c.fx))},i=recalcFx(c2,true);i.total=c2.fx.rounds.length;return i}
-  const fx=c.fx,ids=new Set(c.teams.map(t=>t.id)),sel=Math.max(0,Math.min(fx.sel||0,fx.rounds.length-1)),need=c.fxDouble?2:1;
+  const fx=c.fx,ids=new Set(c.teams.map(t=>t.id)),sel=Math.max(0,Math.min(fx.sel||0,fx.rounds.length-1)),need=vueltas(c);
   const fixedR=(r,i)=>i<=sel||r.done;
   const kept=fx.rounds.map((r,i)=>fixedR(r,i)?r.m.slice():r.m.filter(m=>ids.has(m.h)&&ids.has(m.a)&&hasResult(m)));
   const cnt={},ori={};let moved=0,dropped=0;
@@ -1916,12 +1937,13 @@ function recalcFx(c,apply){
     const k=pairKey(T[i],T[j]);let first=ori[k];
     for(let q=cnt[k]||0;q<needFx(c,T[i],T[j],need,fx.rounds.length);q++){const h=first===undefined?T[i]:(first===T[i]?T[j]:T[i]);miss.push([h,h===T[i]?T[j]:T[i],!cnt[k]&&q===0]);first=h}
   }
-  const slots=[];fx.rounds.forEach((r,i)=>{if(!fixedR(r,i))slots.push(i)});
+  const slots=[];fx.rounds.forEach((r,i)=>{if(!fixedR(r,i)&&!r.pool)slots.push(i)});
   const best=placeMiss(c,miss,slots,ri=>{const u=new Set();kept[ri].forEach(m=>{u.add(m.h);u.add(m.a)});return u},fx.rounds.length,400);
   const info={moved:miss.length,from:slots.length?slots[0]+1:null,extra:best.extra.length,total:0,before:fx.rounds.length,kept:sel+1};
   const mk=([h,a])=>({id:uid(),h,a,day:'',time:''});
   slots.forEach((ri,i)=>{fx.rounds[ri].m=kept[ri].concat(best.place[i].map(mk))});
-  best.extra.forEach(par=>fx.rounds.push({id:uid(),fecha:'',done:false,sanc:[],obs:'',m:par.map(mk)}));
+  fx.rounds.forEach((r,ri)=>{if(r.pool&&!fixedR(r,ri))r.m=kept[ri]});
+  addExtra(c,fx,best.extra.flat(),mk);
   while(fx.rounds.length>sel+1){const r=fx.rounds[fx.rounds.length-1];if(r.m.length||r.done||(r.am&&r.am.length))break;fx.rounds.pop()}
   fx.sel=Math.min(sel,fx.rounds.length-1);
   info.total=fx.rounds.length;
@@ -1990,7 +2012,7 @@ function importarJornadas(){
   for(let i=1;i<=maxN;i++){const r=P.rounds.get(i);rounds.push({id:uid(),fecha:r?r.fecha:'',done:!!(r&&r.m.length),m:r?r.m:[]})}
   c.fx={double:!!c.fxDouble,sel:0,rounds};
   if($('impTab').checked)c.autoTable=true;
-  const need=c.fxDouble?2:1,cnt={},rep2=[];
+  const need=vueltas(c),cnt={},rep2=[];
   rounds.forEach(r=>r.m.forEach(m=>{const k=pairKey(m.h,m.a);cnt[k]=(cnt[k]||0)+1;if(cnt[k]===need+1)rep2.push(c.teams.find(t=>t.id===m.h).name+' vs '+c.teams.find(t=>t.id===m.a).name)}));
   const jugados=rounds.reduce((a,r)=>a+r.m.length,0);
   let msg='✔ Importadas '+rounds.length+' jornada(s) con '+jugados+' partido(s).';
@@ -2013,9 +2035,9 @@ function renderFxNames(c){
   $('fxNames').innerHTML=c.teams.map((t,i)=>'<label class="f" style="margin:0"><span style="font-size:11px;color:var(--muted)">Equipo '+(i+1)+'</span><input type="text" data-tn="'+esc(t.id)+'" placeholder="Nombre del equipo" value="'+esc(t.name)+'"></label>').join('');
 }
 function renderFixtures(keepNames){
-  const c=C(),fx=c.fx,nt=c.teams.length,exp=nt*(nt-1)/2*(c.fxDouble?2:1);
+  const c=C(),fx=c.fx,nt=c.teams.length,exp=nt*(nt-1)/2*vueltas(c);
   if(keepNames!==true)renderFxNames(c);
-  $('fxDouble').checked=!!c.fxDouble;$('fxRandom').checked=c.fxRandom!==false;
+  $('fxDouble').checked=!!c.fxDouble;$('fxTriple').checked=!!c.fxTriple;$('fxTriple').disabled=!c.fxDouble;$('fxPool').checked=!!c.fxPool;$('fxRandom').checked=c.fxRandom!==false;
   const box=$('fxRound');
   if(!fx){
     $('fxInfo').textContent=nt<2?'Agrega al menos 2 equipos para generar el calendario.':'Listo para generar: '+nt+' equipos → '+exp+' partidos.';
@@ -2029,12 +2051,12 @@ function renderFixtures(keepNames){
   const nam=fx.rounds.reduce((a,x)=>a+((x.am||[]).length),0);
   if(nam)info+=' · '+nam+' amistoso(s) (no cuentan en la tabla)';
   $('fxInfo').textContent=info;
-  $('fxTabs').innerHTML=fx.rounds.map((r,i)=>'<div class="tab '+(i===fx.sel?'on':'')+'" data-i="'+i+'">J'+(i+1)+(r.done?' ✓':'')+'</div>').join('')+'<div class="tab" data-act="addr" title="Agregar jornada vacía">+</div>';
-  const r=fx.rounds[fx.sel],need=c.fxDouble?2:1,cnt={},busy={};
+  $('fxTabs').innerHTML=fx.rounds.map((r,i)=>'<div class="tab '+(i===fx.sel?'on':'')+'" data-i="'+i+'">'+(r.pool?'Pend. ('+r.m.length+')':'J'+(i+1))+(r.done?' ✓':'')+'</div>').join('')+'<div class="tab" data-act="addr" title="Agregar jornada vacía">+</div>';
+  const r=fx.rounds[fx.sel],need=vueltas(c),cnt={},busy={};
   fx.rounds.forEach(x=>x.m.forEach(m=>{const k=pairKey(m.h,m.a);cnt[k]=(cnt[k]||0)+1}));
   r.m.forEach(m=>{busy[m.h]=(busy[m.h]||0)+1;busy[m.a]=(busy[m.a]||0)+1});
   const opts=sel=>'<option value="">—</option>'+c.teams.map(t=>'<option value="'+t.id+'"'+(t.id===sel?' selected':'')+'>'+esc(t.name||'(sin nombre)')+'</option>').join('');
-  const ro=fx.rounds.map((x,i)=>i===fx.sel?'':'<option value="'+i+'">J'+(i+1)+(x.done?' ✓':'')+'</option>').join('');
+  const ro=fx.rounds.map((x,i)=>i===fx.sel?'':'<option value="'+i+'">'+(x.pool?'Pendientes':'J'+(i+1))+(x.done?' ✓':'')+'</option>').join('');
   const rows=r.m.map(m=>{
     const w=(m.h&&m.h===m.a)?'Mismo equipo':cnt[pairKey(m.h,m.a)]>need?'Partido repetido':(m.h&&busy[m.h]>1)||(m.a&&busy[m.a]>1)?'Un equipo juega dos veces en la jornada':'';
     const so=(v,t)=>'<option value="'+v+'"'+(m.st===v||(!m.st&&v==='')?' selected':'')+'>'+t+'</option>';
@@ -2060,7 +2082,7 @@ function renderFixtures(keepNames){
   const sancRows=(r.sanc||[]).map(s=>'<div class="fm" data-s="'+s.id+'"><div class="fr"><select data-sk="t">'+opts(s.t)+'</select><button class="btn sm del" data-act="dels" title="Quitar sanción">✕</button></div>'
     +'<div class="fr"><input type="text" data-sk="p" style="flex:1;min-width:130px" placeholder="Jugador" value="'+esc(s.p)+'"><input type="text" class="sm" data-sk="c" placeholder="Causal" title="Número de causal (6) o texto" value="'+esc(s.c)+'"><input type="text" class="sm" data-sk="g" placeholder="Juegos" value="'+esc(s.g)+'"></div></div>').join('');
   box.innerHTML='<div class="card" style="margin-top:8px">'
-    +'<div class="row"><label class="f" style="min-width:180px">Fecha de la jornada '+(fx.sel+1)+'<input type="text" data-rk="fecha" placeholder="12 – 16 de octubre 2026" value="'+esc(r.fecha)+'"></label>'
+    +'<div class="row"><label class="f" style="min-width:180px">'+(r.pool?'Jornada de pendientes':'Fecha de la jornada '+(fx.sel+1))+'<input type="text" data-rk="fecha" placeholder="12 – 16 de octubre 2026" value="'+esc(r.fecha)+'"></label>'
     +'<label class="f" style="min-width:110px">Cuadro «Jornada»<input type="text" data-rk="jl" placeholder="'+(fx.sel+1)+'" title="Texto del cuadro JORNADA en las imágenes (vacío = el número de la jornada)" value="'+esc(r.jl||'')+'"></label>'
     +'<label class="chk"><input type="checkbox" data-rk="done"'+(r.done?' checked':'')+'> Jornada jugada</label></div>'
     +'<div style="margin-top:8px">'+rows+'</div>'
@@ -2078,6 +2100,8 @@ function renderFixtures(keepNames){
     +(rest.length?'<div class="hint" style="margin:8px 0 0">Descansa: '+esc(rest.join(', '))+'</div>':'')+'</div>';
 }
 $('fxDouble').onchange=e=>{const c=C();c.fxDouble=e.target.checked;if(c.fx)autoSyncFx();else{save();renderFixtures()}};
+$('fxTriple').onchange=e=>{const c=C();c.fxTriple=e.target.checked;if(c.fx)autoSyncFx();else{save();renderFixtures()}};
+$('fxPool').onchange=e=>{C().fxPool=e.target.checked;save();toast(e.target.checked?'Los partidos que no quepan se guardarán en «Pend.» sin crear jornadas nuevas':'Los partidos que no quepan crearán jornadas nuevas')};
 $('fxRandom').onchange=e=>{C().fxRandom=e.target.checked;save()};
 $('fxGen').onclick=()=>{
   const c=C();
@@ -2100,7 +2124,7 @@ $('fxSync').onclick=()=>{const c=C();if(!c.fx){toast('Primero genera el calendar
 $('fxClear').onclick=()=>{const c=C();if(!c.fx)return;if(!confirm('¿Borrar todo el calendario de esta categoría?'))return;c.fx=null;save();renderFixtures();renderLig();renderPreview()};
 $('fxTabs').onclick=e=>{
   const t=e.target.closest('.tab');if(!t)return;const fx=C().fx;
-  if(t.dataset.act==='addr'){fx.rounds.push({id:uid(),fecha:'',done:false,m:[]});fx.sel=fx.rounds.length-1}
+  if(t.dataset.act==='addr'){const r={id:uid(),fecha:'',done:false,m:[]},pi=poolIdx(fx);if(pi<0){fx.rounds.push(r);fx.sel=fx.rounds.length-1}else{fx.rounds.splice(pi,0,r);fx.sel=pi}}
   else fx.sel=+t.dataset.i;
   save();renderFixtures();fxTouch();
 };
@@ -2149,7 +2173,7 @@ $('fxRound').addEventListener('change',e=>{
     const to=+e.target.value,m=r.m.find(x=>x.id===tr.dataset.m),dest=fx.rounds[to];
     const busy=dest.m.some(x=>x.h===m.h||x.a===m.h||x.h===m.a||x.a===m.a);
     if(busy&&!confirm('Uno de los equipos ya juega en la jornada '+(to+1)+'. ¿Mover el partido de todos modos?')){renderFixtures();return}
-    r.m=r.m.filter(x=>x!==m);m.from=m.from||(fx.sel+1);if(m.st==='post')m.st='';m.day='';m.time='';dest.m.push(m);
+    r.m=r.m.filter(x=>x!==m);m.from=m.from||(fx.sel+1);m.st=dest.pool?'post':(m.st==='post'?'':m.st);m.day='';m.time='';dest.m.push(m);
     save();renderFixtures();if(C().autoTable)renderTeams();renderPend();fxTouch();toast('Partido movido a la jornada '+(to+1)+'. Captura su día y hora allí.');return}
   if(tr&&(k==='h'||k==='a')){r.m.find(m=>m.id===tr.dataset.m)[k]=e.target.value;save();renderFixtures();fxTouch()}
 });
@@ -2606,7 +2630,7 @@ function bkSchedule(){if(!BK||!BK.h||!BK.perm)return;clearTimeout(BK.t);BK.t=set
 function hasData(){return false}
 /* protección contra pérdida de datos: una app vacía nunca se guarda encima de una copia con datos (ni en la nube, ni en el archivo automático, ni en la copia de «Deshacer restablecer») */
 function tieneEquipos(){return S.leagues.some(l=>l.cats.some(c=>c.teams.length))}
-function guardarPrevio(){if(!tieneEquipos())return;const t=JSON.stringify(S);idbSet(KEY+'_backup',t).catch(()=>{});try{localStorage.setItem(KEY+'_backup',t)}catch(_){try{localStorage.removeItem(KEY+'_backup')}catch(e){}}}
+function guardarPrevio(){if(!tieneEquipos())return;const t=JSON.stringify(S),k=KEY+'_backup';idbSet(k,t).then(()=>{try{localStorage.removeItem(k)}catch(e){}}).catch(()=>{try{localStorage.setItem(k,t)}catch(_){try{localStorage.removeItem(k)}catch(e){}}})}
 function renderBk(){
   const b=$('bkBanner'),st=$('bkStatus'),lb=lastBk(),days=Math.floor((Date.now()-lb)/864e5);
   let html='',cls='bk';
@@ -2776,12 +2800,17 @@ SEMILLAS.push(function(){
 });
 /* arranque: se usa lo más reciente entre IndexedDB y localStorage; luego semillas, guardado y respaldos */
 ARRANQUE=(async()=>{
-  try{const d=leerJson(await idbGet(KEY));if(d&&(d._guardado||0)>=(S._guardado||0)){d.fmt=d.fmt==='v'?'v':'h';S=d}}catch(e){console.error(e)}
+  let enIdb=null;
+  try{const d=leerJson(await idbGet(KEY));enIdb=d;if(d&&(d._guardado||0)>=(S._guardado||0)){d.fmt=d.fmt==='v'?'v':'h';S=d}}catch(e){console.error(e)}
+  let marca=false;try{marca=!!JSON.parse(localStorage.getItem(KEY)).enIdb}catch(e){}
+  if(marca&&!enIdb){sinLectura=true;toast('No se pudieron leer tus datos guardados. No captures nada: recarga la página.');return}
+  /* la copia de «Deshacer restablecer» de versiones anteriores pasa a IndexedDB */
+  try{const k=KEY+'_backup',v=localStorage.getItem(k),b=v&&leerJson(v);if(b){const i=leerJson(await idbGet(k));if(!i||(b._guardado||0)>(i._guardado||0))await idbSet(k,v);localStorage.removeItem(k)}}catch(e){console.error(e)}
   BK.base=S._guardado||0;arrancando=false;
   SEMILLAS.forEach(f=>f());save();
 })();
 renderAll();
-ARRANQUE.then(()=>{renderAll();bkInit();if(LIC.ok())nubeInit()});
+ARRANQUE.then(()=>{if(sinLectura)return;renderAll();bkInit();if(LIC.ok())nubeInit()});
 window.addEventListener('storage',async e=>{if(e.key!==KEY||!e.newValue||arrancando)return;try{let d=JSON.parse(e.newValue);if(d.enIdb)d=leerJson(await idbGet(KEY));if(!d||!d.leagues||(d._guardado||0)<=(S._guardado||0))return;const sl=S.selL,sc=S.selC;S=d;S.selL=sl<S.leagues.length?sl:0;S.selC=S.leagues[S.selL]&&sc<S.leagues[S.selL].cats.length?sc:0;BK.base=Math.max(BK.base,S._guardado||0);if(BK.conf&&BK.base>=BK.conf.fm)BK.conf=null;renderAll();renderBk();toast('Datos actualizados desde otra pestaña')}catch(_){}});
 document.fonts&&document.fonts.ready.then(renderPreview);
 
