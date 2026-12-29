@@ -780,6 +780,7 @@ input::placeholder,textarea::placeholder{color:#64748b}
     <div class="row" style="margin-top:10px">
       <button class="btn pri" id="fxGen">Generar calendario</button>
       <button class="btn" id="fxSync">Ajustar a los equipos</button>
+      <button class="btn" id="fxToPool" title="Todos los partidos sin marcador de jornadas no jugadas pasan a «Pend.» y se quitan las jornadas que queden vacías">Mandar lo que falta a Pendientes</button>
       <button class="btn" id="fxRecalc" title="Se quedan fijas las jornadas jugadas y hasta la que estás viendo; las demás se reparten de nuevo">Recalcular jornadas pendientes</button>
       <button class="btn del" id="fxClear">Borrar calendario</button>
     </div>
@@ -1954,6 +1955,18 @@ function recalcFx(c,apply){
   info.total=fx.rounds.length;
   return info;
 }
+/* Manda a «Pend.» todos los partidos sin marcador de las jornadas no jugadas (done) y quita las jornadas que quedan vacías */
+function toPoolFx(c,apply){
+  const fx=c.fx,mv=[];
+  fx.rounds.forEach((r,ri)=>{if(r.pool||r.done)return;r.m.forEach(m=>{if(!hasResult(m))mv.push([ri,m])})});
+  if(!apply)return mv.length;
+  let pi=poolIdx(fx);if(pi<0){fx.rounds.push({id:uid(),fecha:'',jl:'PEND.',pool:true,done:false,sanc:[],obs:'',m:[]});pi=fx.rounds.length-1}
+  const pool=fx.rounds[pi];
+  mv.forEach(([ri,m])=>{const r=fx.rounds[ri];r.m=r.m.filter(x=>x!==m);m.from=m.from||(ri+1);m.st='post';m.day='';m.time='';pool.m.push(m)});
+  fx.rounds=fx.rounds.filter(r=>r.pool||r.done||r.m.length||(r.am&&r.am.length)||(r.sanc&&r.sanc.length)||(r.obs&&r.obs.trim()));
+  fx.sel=Math.max(0,Math.min(fx.sel||0,fx.rounds.length-1));
+  return mv.length;
+}
 /* Reparte partidos pendientes en el menor número de jornadas (prueba muchas combinaciones y se queda con la mejor) */
 function packRounds(pairs,tries){
   let best=null,bestLate=0;
@@ -2124,6 +2137,14 @@ $('fxRecalc').onclick=()=>{
   if(!confirm(msg))return;
   const r=recalcFx(c,true);save();renderFixtures();renderPend();renderPreview();fxTouch();
   toast('Jornadas recalculadas: '+r.moved+' partido(s) reubicados, '+fx.rounds.length+' jornadas')
+};
+$('fxToPool').onclick=()=>{
+  const c=C();if(!c.fx){toast('Primero genera el calendario');return}
+  const n=toPoolFx(c,false);
+  if(!n){toast('No hay partidos sin jugar fuera de «Pend.»');return}
+  if(!confirm('Se mandarán a «Pend.» '+n+' partido(s) sin marcador de las jornadas no jugadas (se limpian sus días y horas).\nLas jornadas que queden vacías se quitan; las jugadas no se tocan.\n\n¿Continuar?'))return;
+  toPoolFx(c,true);save();renderFixtures();renderPend();renderPreview();fxTouch();
+  toast(n+' partido(s) en «Pend.»; el calendario quedó en '+c.fx.rounds.length+' jornadas')
 };
 $('fxSync').onclick=()=>{const c=C();if(!c.fx){toast('Primero genera el calendario');return}autoSyncFx();fxTouch()};
 $('fxClear').onclick=()=>{const c=C();if(!c.fx)return;if(!confirm('¿Borrar todo el calendario de esta categoría?'))return;c.fx=null;save();renderFixtures();renderLig();renderPreview()};
