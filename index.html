@@ -1787,6 +1787,10 @@ const pairKey=(a,b)=>a<b?a+'|'+b:b+'|'+a;
 const vueltas=c=>c.fxDouble?(c.fxTriple?3:2):1;
 /* La jornada «Pendientes» (opción de la categoría): guarda los partidos que no caben en ninguna jornada, sin crear jornadas nuevas */
 const poolIdx=fx=>fx.rounds.findIndex(r=>r.pool);
+/* «Pendientes» viene encendida en todas las categorías (solo se apaga si se desmarca la casilla a propósito) */
+const usaPool=c=>c.fxPool!==false;
+/* Jornadas normales de un todos contra todos: con N equipos son N-1 (N si es impar) por cada vuelta; lo demás va a «Pend.» */
+const stdN=c=>{const n=c.teams.length;return Math.max(1,(n%2?n:n-1)*vueltas(c))};
 const labJ=(fx,i)=>fx.rounds[i]&&fx.rounds[i].pool?'Pend.':'J'+(i+1);
 /* Método del círculo: todos contra todos, sin repetir; si son impares, uno descansa cada jornada */
 function rrRounds(ids,dbl,rnd){
@@ -1833,7 +1837,7 @@ function freshFx(c,old){
       if(k>=0)rs[k].push([h,a]);else resto.push([h,a]);
     });
     const ex=packRounds(resto.filter(([h,a])=>okJ(c,h,rs.length)&&okJ(c,a,rs.length)),300);
-    if(c.fxPool)poolPairs=ex.flat();else ex.forEach(par=>rs.push(par));
+    if(usaPool(c))poolPairs=ex.flat();else ex.forEach(par=>rs.push(par));
   }
   const fresh={double:!!c.fxDouble,sel:0,rounds:rs.map((ms,i)=>({id:uid(),fecha:(old&&old[i]&&old[i].fecha)||'',jl:(old&&old[i]&&old[i].jl)||'',done:false,sanc:(old&&old[i]&&old[i].sanc)||[],obs:(old&&old[i]&&old[i].obs)||'',am:(old&&old[i]&&old[i].am)||[],
     m:ms.map(([h,a])=>({id:uid(),h,a,day:'',time:''}))}))};
@@ -1843,7 +1847,7 @@ function freshFx(c,old){
 /* Agrega los partidos que no caben: a la jornada «Pendientes» (si la opción está activa) o como jornadas nuevas antes de ella */
 function addExtra(c,fx,pairs,mk){
   if(!pairs.length)return;
-  if(c.fxPool){let pi=poolIdx(fx);if(pi<0){fx.rounds.push({id:uid(),fecha:'',jl:'PEND.',pool:true,done:false,sanc:[],obs:'',m:[]});pi=fx.rounds.length-1}
+  if(usaPool(c)){let pi=poolIdx(fx);if(pi<0){fx.rounds.push({id:uid(),fecha:'',jl:'PEND.',pool:true,done:false,sanc:[],obs:'',m:[]});pi=fx.rounds.length-1}
     pairs.forEach(p=>fx.rounds[pi].m.push(Object.assign(mk(p),{st:'post'})));return}
   packRounds(pairs,300).forEach(par=>{const r={id:uid(),fecha:'',done:false,sanc:[],obs:'',m:par.map(mk)},pi=poolIdx(fx);if(pi<0)fx.rounds.push(r);else fx.rounds.splice(pi,0,r)});
 }
@@ -1903,7 +1907,7 @@ function syncFx(c){
       const h=first===undefined?T[i]:(first===T[i]?T[j]:T[i]);miss.push([h,h===T[i]?T[j]:T[i],!cnt[k]&&q===0]);first=h;
     }
   }
-  const slots=[];fx.rounds.forEach((r,i)=>{if(!r.done&&!r.pool)slots.push(i)});
+  const slots=[];fx.rounds.forEach((r,i)=>{if(!r.done&&!r.pool&&(!usaPool(c)||i<stdN(c)))slots.push(i)});
   const pl=placeMiss(c,miss,slots,ri=>{const u=new Set();fx.rounds[ri].m.forEach(m=>{u.add(m.h);u.add(m.a)});return u},fx.rounds.length,200);
   slots.forEach((ri,i)=>pl.place[i].forEach(([h,a])=>fx.rounds[ri].m.push({id:uid(),h,a,day:'',time:''})));
   const resto=pl.extra.flat();
@@ -1937,13 +1941,14 @@ function recalcFx(c,apply){
     const k=pairKey(T[i],T[j]);let first=ori[k];
     for(let q=cnt[k]||0;q<needFx(c,T[i],T[j],need,fx.rounds.length);q++){const h=first===undefined?T[i]:(first===T[i]?T[j]:T[i]);miss.push([h,h===T[i]?T[j]:T[i],!cnt[k]&&q===0]);first=h}
   }
-  const slots=[];fx.rounds.forEach((r,i)=>{if(!fixedR(r,i)&&!r.pool)slots.push(i)});
+  const slots=[];fx.rounds.forEach((r,i)=>{if(!fixedR(r,i)&&!r.pool&&(!usaPool(c)||i<stdN(c)))slots.push(i)});
   const best=placeMiss(c,miss,slots,ri=>{const u=new Set();kept[ri].forEach(m=>{u.add(m.h);u.add(m.a)});return u},fx.rounds.length,400);
   const info={moved:miss.length,from:slots.length?slots[0]+1:null,extra:best.extra.length,total:0,before:fx.rounds.length,kept:sel+1};
   const mk=([h,a])=>({id:uid(),h,a,day:'',time:''});
   slots.forEach((ri,i)=>{fx.rounds[ri].m=kept[ri].concat(best.place[i].map(mk))});
-  fx.rounds.forEach((r,ri)=>{if(r.pool&&!fixedR(r,ri))r.m=kept[ri]});
+  fx.rounds.forEach((r,ri)=>{if(!fixedR(r,ri)&&!slots.includes(ri))r.m=kept[ri]}); // «Pend.» y las jornadas fuera del número normal se vacían: sus partidos sin jugar se reparten de nuevo
   addExtra(c,fx,best.extra.flat(),mk);
+  if(usaPool(c))fx.rounds=fx.rounds.filter((r,i)=>r.pool||i<=sel||i<stdN(c)||r.done||r.m.length||(r.am&&r.am.length)); // jornadas vacías fuera del número normal
   while(fx.rounds.length>sel+1){const r=fx.rounds[fx.rounds.length-1];if(r.m.length||r.done||(r.am&&r.am.length))break;fx.rounds.pop()}
   fx.sel=Math.min(sel,fx.rounds.length-1);
   info.total=fx.rounds.length;
@@ -2037,7 +2042,7 @@ function renderFxNames(c){
 function renderFixtures(keepNames){
   const c=C(),fx=c.fx,nt=c.teams.length,exp=nt*(nt-1)/2*vueltas(c);
   if(keepNames!==true)renderFxNames(c);
-  $('fxDouble').checked=!!c.fxDouble;$('fxTriple').checked=!!c.fxTriple;$('fxTriple').disabled=!c.fxDouble;$('fxPool').checked=!!c.fxPool;$('fxRandom').checked=c.fxRandom!==false;
+  $('fxDouble').checked=!!c.fxDouble;$('fxTriple').checked=!!c.fxTriple;$('fxTriple').disabled=!c.fxDouble;$('fxPool').checked=usaPool(c);$('fxRandom').checked=c.fxRandom!==false;
   const box=$('fxRound');
   if(!fx){
     $('fxInfo').textContent=nt<2?'Agrega al menos 2 equipos para generar el calendario.':'Listo para generar: '+nt+' equipos → '+exp+' partidos.';
